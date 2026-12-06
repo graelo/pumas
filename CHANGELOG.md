@@ -8,19 +8,26 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
 ### Added
 
 - `pumas(1)` manpage documenting the command-line interface.
+- `ARCHITECTURE.md` documenting the backend data-plane design.
+- UI snapshot tests covering the iocraft components and tab views.
 
 ### Changed
 
+- Migrate the TUI from ratatui/termion to iocraft, backed by a new collector
+  thread that ships owned `Frame` snapshots to the UI through a channel.
+- Bump the MSRV to Rust 1.95.
+- Switch the test runner to cargo-nextest and consolidate local verification
+  onto the `Makefile` (`make check` pre-push, `make check-all` pre-PR).
 - Deny cargo build warnings (e.g. `cargo::unused_dependencies`) locally via
   `.cargo/config.toml`, mirroring the CI's `CARGO_BUILD_WARNINGS` setting.
 - Switch GitHub Actions Rust setup from `dtolnay/rust-toolchain` to
   `actions-rust-lang/setup-rust-toolchain@v2.0.0` (playbook v1.9), and remove
   the now-unneeded `.github/zizmor.yml` superfluous-action suppressions.
-- Consolidate local verification onto the `Makefile`, with `make check` as the
-  pre-push gate and `make check-all` as the pre-PR gate.
 - Make `README.md` the source of end-user documentation and keep crate-level
   rustdocs concise instead of duplicating the README in `src/lib.rs`.
 - Enforce aligned Markdown tables with rumdl's `MD060` rule.
@@ -260,7 +267,8 @@ Initial packaged release.
 
 Initial release.
 
-[Unreleased]: https://github.com/graelo/pumas/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/graelo/pumas/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/graelo/pumas/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/graelo/pumas/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/graelo/pumas/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/graelo/pumas/compare/v0.3.3...v0.3.4
