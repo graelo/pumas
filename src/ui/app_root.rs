@@ -45,7 +45,7 @@ pub(crate) fn PumasApp(
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
     let mut tab = hooks.use_state(|| 0usize);
     let mut should_exit = hooks.use_state(|| false);
-    let mut system = hooks.use_context_mut::<SystemContext>();
+    let system = hooks.use_context_mut::<SystemContext>();
 
     // Header is session-static: take it once into state on first render.
     let header = props.header.take();
