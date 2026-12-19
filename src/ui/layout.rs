@@ -11,7 +11,10 @@ use std::ops::Range;
 
 use crate::{
     backend::frame::OverviewFrame,
-    ui::overview_state::{OverviewPanel, OverviewUi, PanelMode},
+    ui::{
+        overview_state::{OverviewPanel, OverviewUi, PanelMode},
+        panel_state::section_ranges,
+    },
 };
 
 /// 2-column gap between paired halves.
@@ -106,14 +109,11 @@ impl OverviewLayout {
     }
 
     /// The rendered row ranges, shared by focus navigation and view construction.
-    pub(crate) fn sections(&self, ui: OverviewUi) -> [Range<usize>; OverviewPanel::ALL.len()] {
-        let mut start = 0;
-        OverviewPanel::ALL.map(|panel| {
-            let end = start + self.panel_height(panel, ui.mode(panel));
-            let range = start..end;
-            start = end;
-            range
-        })
+    pub(crate) fn sections(&self, ui: OverviewUi, spaced: bool) -> Vec<Range<usize>> {
+        section_ranges(
+            OverviewPanel::ALL.map(|panel| self.panel_height(panel, ui.mode(panel))),
+            spaced,
+        )
     }
 
     /// Compute the geometry directly from an [`OverviewFrame`].
@@ -171,9 +171,9 @@ pub(crate) struct CpuRowLayout {
 
 impl CpuRowLayout {
     /// Compute the row geometry for a cluster panel of total outer `width`
-    /// (i.e. the terminal width; the rows sit inside the panel's `±1` borders).
+    /// (i.e. the terminal width; the rows start at the panel's body inset).
     pub(crate) fn new(width: usize) -> Self {
-        let content = width.saturating_sub(2); // inside the cluster L/R borders
+        let content = width.saturating_sub(BODY_INSET as usize);
         let other = content.saturating_sub(ID_WIDTH);
         // 1:2 / 1:2 split: the activity half takes the odd column.
         let act_w = other.div_ceil(2);
@@ -232,7 +232,7 @@ pub(crate) struct GpuLayout {
 impl GpuLayout {
     /// Compute the GPU block geometry for a block of total outer `width`.
     pub(crate) fn new(width: usize) -> Self {
-        let inner = width.saturating_sub(2); // inside the GPU block L/R borders
+        let inner = width.saturating_sub(BODY_INSET as usize);
         let act_w = inner.div_ceil(2);
         let freq_w = inner - act_w;
         let power_w = inner.div_ceil(2);

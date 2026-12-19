@@ -39,20 +39,22 @@ to gather metrics.
 sudo pumas run
 ```
 
-Use `Tab`/`Shift-Tab` to switch tabs. In Overview, use `↑`/`↓` or `k`/`j` to
-focus a section. Use `←` to fold it or `→` to expand it.
-Press `z` to toggle only the history in an expanded section, or `Shift+Z` to
-hide all Overview histories and restore the previous choices on the next press.
-Folded sections still show a live summary. Overview graphs adjust from one to
-four rows.
+Use `Tab`/`Shift-Tab` to switch tabs and `↑`/`↓` or `k`/`j` to focus a panel.
+Use `←` to fold it or `→` to expand it. Press `c` to switch between compact mode
+and one blank line between panels on all tabs.
+
+In Overview, press `z` to toggle history for the focused, expanded panel. Use
+`Shift+Z` to hide all Overview histories and restore your previous choices on
+the next press. Folded Overview panels still show a live summary. Overview
+graphs use one to four rows; inline histories on other tabs stay visible when
+their panels are expanded.
 
 The tab bar shows live thermal pressure when space allows. Press `?` for
 shortcuts, then any key to dismiss the overlay.
 
-Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Outside Overview,
-`↑`/`↓` and `k`/`j` scroll by one row. Touchpad scrolling works when the
-terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`, or `Ctrl-C` to
-quit.
+Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Touchpad scrolling
+works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
+or `Ctrl-C` to quit.
 
 ### Screenshots
 

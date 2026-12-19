@@ -20,7 +20,8 @@ use crate::ui::components::tab_bar::tab_bar;
 use crate::ui::components::title_bar::title_bar;
 use crate::ui::layout::OverviewLayout;
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
-use crate::ui::snapshot::{assert_snapshot, render_to_text};
+use crate::ui::panel_state::TabPanels;
+use crate::ui::snapshot::{assert_flat_snapshot, assert_snapshot, render_to_text};
 use crate::ui::theme::Theme;
 use crate::ui::views::cpu::cpu;
 use crate::ui::views::gpu::gpu;
@@ -149,7 +150,7 @@ fn overview_wide_snapshot() {
 
 fn overview_text(f: &OverviewFrame, width: usize, rows: usize, ui: OverviewUi) -> String {
     let lay = OverviewLayout::for_frame(width, rows, f);
-    render_to_text(overview(f, &lay, ui, Theme::default()), width)
+    render_to_text(overview(f, &lay, ui, false, Theme::default()), width)
 }
 
 #[test]
@@ -170,9 +171,9 @@ fn only_the_focused_panel_title_is_accented_and_underlined() {
     let f = fixture();
     let layout = OverviewLayout::for_frame(120, 27, &f);
     let ui = OverviewUi::default();
-    let mut view = overview(&f, &layout, ui, theme);
+    let mut view = overview(&f, &layout, ui, false, theme);
     let canvas = view.render(Some(120));
-    let gpu_heading = layout.sections(ui)[OverviewPanel::GpuAne.index()].start;
+    let gpu_heading = layout.sections(ui, false)[OverviewPanel::GpuAne.index()].start;
     for (row, focused) in [(0, true), (gpu_heading, false)] {
         let title = canvas.cell(2, row).unwrap().text_style().unwrap();
         assert_eq!(title.weight, Weight::Bold);
@@ -182,17 +183,6 @@ fn only_the_focused_panel_title_is_accented_and_underlined() {
         assert_eq!(disclosure.text(), Some("▾"));
         assert!(!disclosure.text_style().unwrap().underline);
     }
-}
-
-/// Borderless views often end in styled space cells. Glyph snapshots don't
-/// track those styles; keep only the visible text and the row breaks.
-fn assert_flat_snapshot(name: &str, text: &str) {
-    let mut visible = String::with_capacity(text.len());
-    for line in text.lines() {
-        visible.push_str(line.trim_end());
-        visible.push('\n');
-    }
-    assert_snapshot(name, &visible);
 }
 
 #[test]
@@ -282,7 +272,10 @@ fn resize_and_scroll_tab_bodies() {
                 .is_some_and(|line| line.contains('█'))
         );
         let tall = overview_text(&overview_frame, 120, 33, ui);
-        let cpu_body = render_to_text(cpu(&cpu_frame, 120, theme), 120);
+        let cpu_body = render_to_text(
+            cpu(&cpu_frame, 120, theme, &TabPanels::default(), false),
+            120,
+        );
 
         let (tx, rx) = smol::channel::unbounded();
         tx.try_send(Frame {
@@ -346,9 +339,9 @@ fn resize_and_scroll_tab_bodies() {
         body_matches(&mut frames, &compact, 10, 7, "↑ more").await;
         key(KeyCode::Tab);
         body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
-        for offset in [18, 27, 33] {
+        for offset in [18, 27, 28] {
             key(KeyCode::PageDown);
-            let hint = if offset == 33 {
+            let hint = if offset == 28 {
                 "↑ more"
             } else {
                 "↑↓ more"
@@ -505,6 +498,7 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
         key(KeyCode::Char('?'));
         let help = wait_for_text(&mut frames, "Shortcuts · press any key to close").await;
         assert!(help.contains("Fold / expand the focused panel"));
+        assert!(help.contains("Toggle compact / spaced layout"));
         assert!(help.contains("Shift+Z             Hide / restore all Overview histories"));
         assert!(!help.contains("Toggle panel folding"));
         // Tab closes the overlay, but does not change tabs until pressed again.
@@ -513,10 +507,19 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
         key(KeyCode::Tab);
         body_matches(
             &mut frames,
-            &render_to_text(cpu(&frame.cpu, 120, Theme::default()), 120),
+            &render_to_text(
+                cpu(
+                    &frame.cpu,
+                    120,
+                    Theme::default(),
+                    &TabPanels::default(),
+                    false,
+                ),
+                120,
+            ),
             28,
             0,
-            "↓ more",
+            "",
         )
         .await;
 
@@ -534,6 +537,123 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
                 .ends_with("Thermals: Heavy")
         );
         assert!(!hot.lines().skip(3).any(|line| line.contains("Thermals")));
+    });
+}
+
+#[test]
+fn detail_tabs_share_folding_and_global_spacing() {
+    smol::block_on(async {
+        let theme = Theme::default();
+        let frame = Frame {
+            thermals: thermals_fixture(),
+            overview: fixture(),
+            cpu: cpu_fixture(),
+            gpu: gpu_fixture(),
+            memory: memory_fixture(),
+        };
+        let soc_rows = soc_fixture();
+        let (tx, rx) = smol::channel::unbounded();
+        tx.try_send(frame.clone()).unwrap();
+        let (events, event_rx) = smol::channel::unbounded();
+        let header = RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        };
+        let mut app = element!(PumasApp(rx: Some(rx), header: Some(header), soc_rows: Some(soc_rows.clone()), theme));
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        let key = |code| {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap()
+        };
+        let rows = 40;
+        events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
+        let layout = OverviewLayout::for_frame(120, rows, &frame.overview);
+        let overview_at = |spaced| {
+            render_to_text(
+                overview(
+                    &frame.overview,
+                    &layout,
+                    OverviewUi::default(),
+                    spaced,
+                    theme,
+                ),
+                120,
+            )
+        };
+        let compact = overview_at(false);
+        let spaced = overview_at(true);
+        assert_eq!(spaced.lines().count(), compact.lines().count() + 3);
+        body_matches(&mut frames, &compact, rows, 0, "").await;
+        key(KeyCode::Char('c'));
+        body_matches(&mut frames, &spaced, rows, 0, "").await;
+
+        let mut cpu_state = TabPanels::default();
+        let cpu_at = |state: &TabPanels, spaced| {
+            render_to_text(cpu(&frame.cpu, 120, theme, state, spaced), 120)
+        };
+        key(KeyCode::Tab);
+        body_matches(&mut frames, &cpu_at(&cpu_state, true), rows, 0, "").await;
+        key(KeyCode::Char('j'));
+        key(KeyCode::Left);
+        cpu_state.focus = 1;
+        cpu_state.set_folded(true);
+        let folded = cpu_at(&cpu_state, true);
+        assert!(folded.contains("▸ P1-Cluster"));
+        assert!(
+            folded.contains('━'),
+            "other clusters keep their inline readings"
+        );
+        body_matches(&mut frames, &folded, rows, 0, "").await;
+        key(KeyCode::Char('z')); // In detail tabs history is always visible when expanded.
+        key(KeyCode::Char('c'));
+        body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
+
+        let mut other = TabPanels::default();
+        key(KeyCode::Tab);
+        body_matches(
+            &mut frames,
+            &render_to_text(gpu(&frame.gpu, 120, theme, &other, false), 120),
+            rows,
+            0,
+            "",
+        )
+        .await;
+        key(KeyCode::Tab);
+        body_matches(
+            &mut frames,
+            &render_to_text(memory(&frame.memory, 120, theme, &other, false), 120),
+            rows,
+            0,
+            "",
+        )
+        .await;
+        key(KeyCode::Tab);
+        body_matches(
+            &mut frames,
+            &render_to_text(soc(&soc_rows, 120, theme, &other, false), 120),
+            rows,
+            0,
+            "",
+        )
+        .await;
+        key(KeyCode::Left);
+        other.set_folded(true);
+        body_matches(
+            &mut frames,
+            &render_to_text(soc(&soc_rows, 120, theme, &other, false), 120),
+            rows,
+            0,
+            "",
+        )
+        .await;
+        key(KeyCode::Tab);
+        body_matches(&mut frames, &compact, rows, 0, "").await;
+        key(KeyCode::Tab);
+        body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
+        key(KeyCode::Right); // CPU remembers which panel was focused before switching tabs.
+        cpu_state.set_folded(false);
+        body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
     });
 }
 
@@ -615,8 +735,8 @@ fn cpu_fixture() -> CpuFrame {
 fn cpu_snapshot() {
     let theme = Theme::default();
     let f = cpu_fixture();
-    let el = cpu(&f, 120, theme);
-    assert_snapshot("cpu", &render_to_text(el, 120));
+    let el = cpu(&f, 120, theme, &TabPanels::default(), false);
+    assert_flat_snapshot("cpu", &render_to_text(el, 120));
 }
 
 // ─── GPU fixture (mirrors screenshots/4.tab-gpu.png) ─────────────────────────
@@ -656,8 +776,8 @@ fn gpu_fixture() -> GpuFrame {
 fn gpu_snapshot() {
     let theme = Theme::default();
     let f = gpu_fixture();
-    let el = gpu(&f, 120, theme);
-    assert_snapshot("gpu", &render_to_text(el, 120));
+    let el = gpu(&f, 120, theme, &TabPanels::default(), false);
+    assert_flat_snapshot("gpu", &render_to_text(el, 120));
 }
 
 // ─── Memory fixture (mirrors screenshots/5.tab-memory.png) ───────────────────
@@ -737,8 +857,8 @@ fn memory_fixture() -> MemoryFrame {
 fn memory_snapshot() {
     let theme = Theme::default();
     let f = memory_fixture();
-    let el = memory(&f, 120, theme);
-    assert_snapshot("memory", &render_to_text(el, 120));
+    let el = memory(&f, 120, theme, &TabPanels::default(), false);
+    assert_flat_snapshot("memory", &render_to_text(el, 120));
 }
 
 // ─── SoC fixture (mirrors screenshots/6.tab-soc.png) ─────────────────────────
@@ -762,6 +882,6 @@ fn soc_fixture() -> SocRows {
 fn soc_snapshot() {
     let theme = Theme::default();
     let rows = soc_fixture();
-    let el = soc(&rows, 120, theme);
-    assert_snapshot("soc", &render_to_text(el, 120));
+    let el = soc(&rows, 120, theme, &TabPanels::default(), false);
+    assert_flat_snapshot("soc", &render_to_text(el, 120));
 }

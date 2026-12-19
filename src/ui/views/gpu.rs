@@ -1,6 +1,6 @@
 //! GPU tab.
 //!
-//! A single bordered `GPU:` block (height 4) with two inner rows — top =
+//! A GPU panel with two inner rows — top =
 //! activity | frequency, bottom = power | peak — then the shared `Frequencies`
 //! table. Widths come from [`GpuLayout`]; strings arrive
 //! pre-formatted in the [`GpuFrame`].
@@ -12,11 +12,12 @@ use crate::{
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
-            panel::panel,
+            panel::DetailStack,
         },
         layout::GpuLayout,
+        panel_state::TabPanels,
         theme::Theme,
-        views::{freq_table_panel, spark_slot, text_col},
+        views::{freq_table_body, spark_slot, text_col},
     },
 };
 
@@ -94,24 +95,31 @@ fn bottom_row(f: &GpuFrame, lay: &GpuLayout, theme: Theme) -> AnyElement<'static
     .into_any()
 }
 
-/// Render the full GPU tab at `width`.
-pub(crate) fn gpu(f: &GpuFrame, width: usize, theme: Theme) -> AnyElement<'static> {
-    let lay = GpuLayout::new(width);
-    let gpu_body = element! {
-        View(flex_direction: FlexDirection::Column) {
-            #(vec![top_row(f, &lay, theme), bottom_row(f, &lay, theme)])
-        }
-    }
-    .into_any();
-    let gpu_block = panel("GPU: ", width, Color::Reset, gpu_body);
+pub(crate) fn body_rows(f: &GpuFrame) -> [usize; 2] {
+    [2, f.freq_table.rows.len()]
+}
 
-    element! {
-        View(flex_direction: FlexDirection::Column) {
-            #(vec![
-                gpu_block,
-                freq_table_panel(&f.freq_table, width),
-            ])
+pub(crate) fn gpu(
+    f: &GpuFrame,
+    width: usize,
+    theme: Theme,
+    state: &TabPanels,
+    spaced: bool,
+) -> AnyElement<'static> {
+    let lay = GpuLayout::new(width);
+    let summary = format!("{} · {}", f.act_label, f.power_value);
+    let mut stack = DetailStack::new(state, width, theme);
+    let [gpu_rows, freq_rows] = body_rows(f);
+    stack.push("GPU", &summary, gpu_rows, || {
+        element! {
+            View(flex_direction: FlexDirection::Column) {
+                #(vec![top_row(f, &lay, theme), bottom_row(f, &lay, theme)])
+            }
         }
-    }
-    .into_any()
+        .into_any()
+    });
+    stack.push("Frequencies", "", freq_rows, || {
+        freq_table_body(&f.freq_table)
+    });
+    stack.finish(spaced)
 }

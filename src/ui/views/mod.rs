@@ -20,10 +20,7 @@ use iocraft::prelude::*;
 use crate::{
     backend::frame::FreqTable,
     ui::{
-        components::{
-            panel::panel,
-            sparkline::{RenderedSparkline, Sparkline},
-        },
+        components::sparkline::{RenderedSparkline, Sparkline},
         theme::Theme,
     },
 };
@@ -31,10 +28,6 @@ use crate::{
 /// Frequency-table label column width (the original `label_width = 10`, shared by the
 /// CPU and GPU `Frequencies` tables).
 const FREQ_TABLE_LABEL_WIDTH: usize = 10;
-
-/// Inner rows of the `Frequencies` table block (`FREQUENCY_TABLE_HEIGHT`); the
-/// body is padded to this so the bordered block is always `2 + 5` tall.
-const FREQ_TABLE_INNER_ROWS: usize = 5;
 
 /// A single-row sparkline confined to its fixed `slot` column (8 data cells +
 /// the trailing gap), so the following gauge column-aligns regardless of data
@@ -87,20 +80,15 @@ pub(crate) fn two_col_row(label: &str, value: &str, label_w: usize) -> AnyElemen
     .into_any()
 }
 
-/// Build the bordered `Frequencies` table panel (height `2 + 5`), shared by the
-/// CPU and GPU tabs.
-pub(crate) fn freq_table_panel(ft: &FreqTable, width: usize) -> AnyElement<'static> {
-    let mut rows: Vec<AnyElement<'static>> = ft
+/// The frequency table body shared by the CPU and GPU tabs.
+pub(crate) fn freq_table_body(ft: &FreqTable) -> AnyElement<'static> {
+    let rows: Vec<AnyElement<'static>> = ft
         .rows
         .iter()
         .map(|(l, r)| two_col_row(l, r, FREQ_TABLE_LABEL_WIDTH))
         .collect();
-    while rows.len() < FREQ_TABLE_INNER_ROWS {
-        rows.push(element! { View(height: 1u32) }.into_any());
-    }
-    let body = element! {
+    element! {
         View(flex_direction: FlexDirection::Column) { #(rows) }
     }
-    .into_any();
-    panel("Frequencies", width, Color::Reset, body)
+    .into_any()
 }

@@ -1,7 +1,7 @@
 //! CPU tab.
 //!
-//! One bordered panel per cluster (E…, then P…, then S…), each holding one row
-//! per core, followed by a bordered `Frequencies` table. Every per-row width
+//! One panel per cluster (E…, then P…, then S…), each holding one row
+//! per core, followed by a `Frequencies` panel. Every per-row width
 //! comes from [`CpuRowLayout`]; all strings arrive pre-formatted in the
 //! [`CpuFrame`].
 //!
@@ -20,11 +20,12 @@ use crate::{
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
-            panel::panel,
+            panel::DetailStack,
         },
         layout::CpuRowLayout,
+        panel_state::TabPanels,
         theme::Theme,
-        views::{freq_table_panel, spark_slot, text_col},
+        views::{freq_table_body, spark_slot, text_col},
     },
 };
 
@@ -88,28 +89,39 @@ fn cpu_row(row: &CpuRow, lay: &CpuRowLayout, theme: Theme) -> AnyElement<'static
     .into_any()
 }
 
-/// Build one bordered cluster panel (`title` is `" {name}: "`).
-fn cluster_panel(c: &CpuCluster, width: usize, theme: Theme) -> AnyElement<'static> {
-    let lay = CpuRowLayout::new(width);
-    let rows: Vec<AnyElement<'static>> = c.cpus.iter().map(|r| cpu_row(r, &lay, theme)).collect();
-    let body = element! {
+fn cluster_body(c: &CpuCluster, lay: &CpuRowLayout, theme: Theme) -> AnyElement<'static> {
+    let rows: Vec<_> = c.cpus.iter().map(|r| cpu_row(r, lay, theme)).collect();
+    element! {
         View(flex_direction: FlexDirection::Column) { #(rows) }
     }
-    .into_any();
-    panel(&c.title, width, Color::Reset, body)
+    .into_any()
 }
 
-/// Render the full CPU tab at `width`.
-pub(crate) fn cpu(f: &CpuFrame, width: usize, theme: Theme) -> AnyElement<'static> {
-    let mut blocks: Vec<AnyElement<'static>> = f
-        .clusters
+pub(crate) fn body_rows(f: &CpuFrame) -> impl Iterator<Item = usize> + '_ {
+    f.clusters
         .iter()
-        .map(|c| cluster_panel(c, width, theme))
-        .collect();
-    blocks.push(freq_table_panel(&f.freq_table, width));
+        .map(|c| c.cpus.len())
+        .chain(std::iter::once(f.freq_table.rows.len()))
+}
 
-    element! {
-        View(flex_direction: FlexDirection::Column) { #(blocks) }
+pub(crate) fn cpu(
+    f: &CpuFrame,
+    width: usize,
+    theme: Theme,
+    state: &TabPanels,
+    spaced: bool,
+) -> AnyElement<'static> {
+    let lay = CpuRowLayout::new(width);
+    let mut stack = DetailStack::new(state, width, theme);
+    for c in &f.clusters {
+        let n = c.cpus.len();
+        let summary = format!("{n} {}", if n == 1 { "core" } else { "cores" });
+        stack.push(c.title.trim().trim_end_matches(':'), &summary, n, || {
+            cluster_body(c, &lay, theme)
+        });
     }
-    .into_any()
+    stack.push("Frequencies", "", f.freq_table.rows.len(), || {
+        freq_table_body(&f.freq_table)
+    });
+    stack.finish(spaced)
 }

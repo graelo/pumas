@@ -6,11 +6,13 @@
 //! renders the title bar, the tab bar, and a scrollable viewport for the
 //! selected tab.
 
+use std::ops::Range;
+
 use iocraft::prelude::*;
 use smol::channel::Receiver;
 
 use crate::{
-    backend::frame::{Frame, OverviewFrame, RenderedHeader, SocRows},
+    backend::frame::{Frame, RenderedHeader, SocRows},
     ui::{
         components::{
             shortcut_help::shortcut_help,
@@ -18,23 +20,87 @@ use crate::{
             title_bar::{TITLE_BAR_ROWS, title_bar},
         },
         layout::OverviewLayout,
-        overview_state::OverviewUi,
+        overview_state::{OverviewPanel, OverviewUi},
+        panel_state::{TabPanels, focus_step},
         theme::Theme,
         viewport::{NUM_TABS, ScrollState, TabScroll, reveal_section, scroll_event, viewport},
-        views::{cpu::cpu, gpu::gpu, memory::memory, overview::overview, soc::soc, splash::splash},
+        views::{
+            cpu::{self, cpu},
+            gpu::{self, gpu},
+            memory::{self, memory},
+            overview::overview,
+            soc::soc,
+            splash::splash,
+        },
     },
 };
 
 const CHROME_ROWS: u16 = TITLE_BAR_ROWS + TAB_BAR_ROWS;
 const OVERVIEW_TAB: usize = 0;
 
-fn overview_key(
+#[derive(Clone, Default, PartialEq, Eq)]
+struct PanelUi {
+    overview: OverviewUi,
+    details: [TabPanels; NUM_TABS - 1],
+    spaced: bool,
+}
+
+impl PanelUi {
+    fn sections(
+        &self,
+        tab: usize,
+        frame: &Frame,
+        soc: &SocRows,
+        width: u16,
+        rows: u16,
+    ) -> Vec<Range<usize>> {
+        if tab == OVERVIEW_TAB {
+            let layout =
+                OverviewLayout::for_frame(usize::from(width), usize::from(rows), &frame.overview);
+            return layout.sections(self.overview, self.spaced);
+        }
+        let state = &self.details[tab - 1];
+        match tab {
+            1 => state.sections(cpu::body_rows(&frame.cpu), self.spaced),
+            2 => state.sections(gpu::body_rows(&frame.gpu), self.spaced),
+            3 => state.sections(memory::body_rows(&frame.memory), self.spaced),
+            _ => state.sections([soc.rows.len()], self.spaced),
+        }
+    }
+
+    fn focus(&self, tab: usize) -> usize {
+        if tab == OVERVIEW_TAB {
+            self.overview.focus.index()
+        } else {
+            self.details[tab - 1].focus
+        }
+    }
+
+    fn set_focus(&mut self, tab: usize, panel: usize) {
+        if tab == OVERVIEW_TAB {
+            self.overview.focus = OverviewPanel::ALL[panel];
+        } else {
+            self.details[tab - 1].focus = panel;
+        }
+    }
+
+    fn set_folded(&mut self, tab: usize, folded: bool) {
+        if tab == OVERVIEW_TAB {
+            self.overview.set_folded(folded);
+        } else {
+            self.details[tab - 1].set_folded(folded);
+        }
+    }
+}
+
+fn panel_key(
     key: &KeyEvent,
-    frame: &OverviewFrame,
-    mut ui: State<OverviewUi>,
+    tab: usize,
+    frame: &Frame,
+    soc: &SocRows,
+    mut ui: State<PanelUi>,
     scroll: ScrollState,
-    width: u16,
-    rows: u16,
+    (width, rows): (u16, u16),
 ) {
     let KeyEvent {
         code,
@@ -51,41 +117,50 @@ fn overview_key(
         KeyCode::Char('z') => modifiers == KeyModifiers::SHIFT,
         _ => false,
     };
-    if all_histories && kind == KeyEventKind::Press {
-        let mut next = ui.get();
-        next.toggle_all_histories();
+    if tab == OVERVIEW_TAB && all_histories && kind == KeyEventKind::Press {
+        let mut next = ui.read().clone();
+        next.overview.toggle_all_histories();
         ui.set(next);
         return;
     }
     if !modifiers.is_empty() {
         return;
     }
+    if code == KeyCode::Char('c') && kind == KeyEventKind::Press {
+        let mut next = ui.read().clone();
+        next.spaced = !next.spaced;
+        ui.set(next);
+        return;
+    }
     let forward = match code {
         KeyCode::Down | KeyCode::Char('j') => Some(true),
         KeyCode::Up | KeyCode::Char('k') => Some(false),
-        KeyCode::Left | KeyCode::Right | KeyCode::Char('z') if kind == KeyEventKind::Press => None,
+        KeyCode::Left | KeyCode::Right if kind == KeyEventKind::Press => None,
+        KeyCode::Char('z') if tab == OVERVIEW_TAB && kind == KeyEventKind::Press => None,
         _ => return,
     };
-    let mut next = ui.get();
-    let previous = next;
-    let lay = OverviewLayout::for_frame(usize::from(width), usize::from(rows), frame);
-    let sections = lay.sections(next);
-    let in_view = scroll.get()[OVERVIEW_TAB].visible_rows(rows);
-    let heading_visible = in_view.contains(&sections[next.focus.index()].start);
+    let mut next = ui.read().clone();
+    let sections = next.sections(tab, frame, soc, width, rows);
+    let current = next.focus(tab).min(sections.len() - 1);
+    let in_view = scroll.get()[tab].visible_rows(rows);
+    let heading_visible = in_view.contains(&sections[current].start);
     if let Some(forward) = forward {
-        next.move_focus(&sections, in_view, forward);
-        if next.focus != previous.focus || !heading_visible {
-            reveal_section(scroll, OVERVIEW_TAB, rows, &sections[next.focus.index()]);
+        let focus = focus_step(&sections, &in_view, current, forward);
+        next.set_focus(tab, focus);
+        if focus != current || !heading_visible {
+            reveal_section(scroll, tab, rows, &sections[focus]);
         }
     } else if heading_visible {
+        next.set_focus(tab, current);
         match code {
-            KeyCode::Left => next.set_folded(true),
-            KeyCode::Right => next.set_folded(false),
-            KeyCode::Char('z') => next.toggle_history(),
+            KeyCode::Left => next.set_folded(tab, true),
+            KeyCode::Right => next.set_folded(tab, false),
+            KeyCode::Char('z') => next.overview.toggle_history(),
             _ => {}
         }
     }
-    if next != previous {
+    let changed = next != *ui.read();
+    if changed {
         ui.set(next);
     }
 }
@@ -114,7 +189,7 @@ pub(crate) fn PumasApp(
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
     let mut tab = hooks.use_state(|| OVERVIEW_TAB);
     let scroll = hooks.use_state(|| [TabScroll::default(); NUM_TABS]);
-    let overview_ui = hooks.use_state(OverviewUi::default);
+    let panel_ui = hooks.use_state(PanelUi::default);
     let mut help_open = hooks.use_state(|| false);
     let mut should_exit = hooks.use_state(|| false);
     let system = hooks.use_context_mut::<SystemContext>();
@@ -141,7 +216,7 @@ pub(crate) fn PumasApp(
         should_exit.set(true);
     });
 
-    // Overview reserves line keys for focus. Paging and wheel stay independent.
+    // Arrow keys and j/k move panel focus; paging and the wheel stay independent.
     hooks.use_terminal_events(move |event| {
         if help_open.get() {
             if matches!(
@@ -168,19 +243,19 @@ pub(crate) fn PumasApp(
             return;
         }
         let active = tab.get();
-        scroll_event(
-            scroll,
-            active,
-            CHROME_ROWS,
-            height,
-            active != OVERVIEW_TAB,
-            &event,
-        );
-        if active == OVERVIEW_TAB
-            && let TerminalEvent::Key(key) = &event
+        scroll_event(scroll, active, CHROME_ROWS, height, &event);
+        if let TerminalEvent::Key(key) = &event
             && let Some(frame) = frame_state.read().as_ref()
         {
-            overview_key(key, &frame.overview, overview_ui, scroll, width, rows);
+            panel_key(
+                key,
+                active,
+                frame,
+                &soc_rows.read(),
+                panel_ui,
+                scroll,
+                (width, rows),
+            );
         }
         if let TerminalEvent::Key(KeyEvent {
             code,
@@ -238,15 +313,17 @@ pub(crate) fn PumasApp(
     let active = tab.get();
     let tab_scroll = scroll.get()[active];
     let body = (rows > 0).then(|| {
-        let content = match active {
-            1 => cpu(&frame.cpu, w, theme),
-            2 => gpu(&frame.gpu, w, theme),
-            3 => memory(&frame.memory, w, theme),
-            4 => soc(&soc_rows.read(), w, theme),
-            _ => {
-                let ui = overview_ui.get();
-                let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview);
-                overview(&frame.overview, &lay, ui, theme)
+        let ui = panel_ui.read();
+        let content = if active == OVERVIEW_TAB {
+            let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview);
+            overview(&frame.overview, &lay, ui.overview, ui.spaced, theme)
+        } else {
+            let state = &ui.details[active - 1];
+            match active {
+                1 => cpu(&frame.cpu, w, theme, state, ui.spaced),
+                2 => gpu(&frame.gpu, w, theme, state, ui.spaced),
+                3 => memory(&frame.memory, w, theme, state, ui.spaced),
+                _ => soc(&soc_rows.read(), w, theme, state, ui.spaced),
             }
         };
         viewport(content, rows, active, scroll)

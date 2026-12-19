@@ -75,7 +75,6 @@ pub(crate) fn scroll_event(
     tab: usize,
     chrome_rows: u16,
     height: u16,
-    line_scroll: bool,
     event: &TerminalEvent,
 ) {
     let rows = height.saturating_sub(chrome_rows);
@@ -86,8 +85,6 @@ pub(crate) fn scroll_event(
     let delta = match event {
         TerminalEvent::Key(KeyEvent { code, kind, .. }) if *kind != KeyEventKind::Release => {
             match code {
-                KeyCode::Up | KeyCode::Char('k') if line_scroll => -1,
-                KeyCode::Down | KeyCode::Char('j') if line_scroll => 1,
                 KeyCode::PageUp => -page,
                 KeyCode::PageDown => page,
                 _ => return,

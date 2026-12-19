@@ -15,6 +15,17 @@ pub(crate) fn render_to_text(mut el: AnyElement<'static>, width: usize) -> Strin
     el.render(Some(width)).to_string()
 }
 
+/// Borderless views often end in styled space cells. Compare visible glyphs
+/// and row breaks without storing those trailing spaces in the golden.
+pub(crate) fn assert_flat_snapshot(name: &str, text: &str) {
+    let mut visible = String::with_capacity(text.len());
+    for line in text.lines() {
+        visible.push_str(line.trim_end());
+        visible.push('\n');
+    }
+    assert_snapshot(name, &visible);
+}
+
 /// Compare `actual` against the golden at `tests/snapshots/<name>.snap`.
 ///
 /// Set `UPDATE_SNAPSHOTS=1` to (re)write goldens instead of asserting.
@@ -34,8 +45,9 @@ mod tests {
     use super::*;
     use crate::ui::components::gauge::{Gauge, RenderedGauge};
     use crate::ui::components::line_gauge::{LineGauge, RenderedLineGauge};
-    use crate::ui::components::panel::panel;
+    use crate::ui::components::panel::{Heading, panel};
     use crate::ui::components::sparkline::{RenderedSparkline, Sparkline};
+    use crate::ui::overview_state::PanelMode;
     use crate::ui::theme::Theme;
 
     /// Deterministic linear ramp `0..=max` across `n` columns.
@@ -143,7 +155,7 @@ mod tests {
         assert_snapshot("line_gauge", &render_to_text(stack, 30));
     }
 
-    // -- Bordered titled panel: gauge + 3-row sparkline ---------------------
+    // -- Borderless panel: gauge + 3-row history ----------------------------
     // Roughly an Overview cluster-cell width (62 cols outer, 60 inner).
     // Glyph/layout parity only; color is checked separately below.
 
@@ -178,12 +190,18 @@ mod tests {
         }
         .into_any();
         let p = panel(
-            " P1-Cluster: 6.6 % @ 1437 MHz (peak: 9.8 %) ",
+            Heading {
+                title: "P1-Cluster",
+                summary: "6.6 % @ 1437 MHz (peak: 9.8 %)",
+                mode: PanelMode::History,
+                focused: true,
+            },
+            Some(body),
             62,
-            Color::Reset,
-            body,
+            6,
+            theme,
         );
-        assert_snapshot("panel_cluster_cell", &render_to_text(p, 62));
+        assert_flat_snapshot("panel_cluster_cell", &render_to_text(p, 62));
     }
 
     // -- Color parity: inspect Canvas cell styles, not plain text ------
