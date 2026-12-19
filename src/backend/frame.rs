@@ -29,11 +29,11 @@ pub(crate) struct Meter {
     pub spark_max: u64,
 }
 
-/// A text title (no gauge) plus a sparkline. Used by the Overview Package block.
+/// A live summary (no gauge) plus a sparkline. Used by the Overview Package section.
 #[derive(Clone)]
 pub(crate) struct SparkText {
-    /// Pre-formatted title, e.g. `"CPU+GPU+ANE: 130.55 mW (peak: 6.48 W)"`.
-    pub title: String,
+    /// Current power and peak, e.g. `"130.55 mW (peak: 6.48 W)"`.
+    pub summary: String,
     /// Sparkline data (full history).
     pub spark: Vec<u64>,
     /// Sparkline scaling ceiling = `signal.max` (Package has **no** overshoot).
@@ -53,22 +53,24 @@ pub(crate) struct Thermals {
 /// The Overview tab snapshot.
 #[derive(Clone)]
 pub(crate) struct OverviewFrame {
-    /// Panel border title, e.g. `" CPU Clusters: 119.67 mW (peak: 6.42 W) "`.
-    pub cpu_clusters_title: String,
+    /// Current CPU power and peak, kept visible when the clusters are folded.
+    pub cpu_summary: String,
     /// One meter per E-cluster, in order (frontend pairs via `chunks(2)`).
     pub e_meters: Vec<Meter>,
     /// One meter per P-cluster.
     pub p_meters: Vec<Meter>,
     /// One meter per S-cluster (M5 Pro/Max and above).
     pub s_meters: Vec<Meter>,
+    /// Current GPU and ANE activity and GPU power for the section heading.
+    pub gpu_summary: String,
     /// GPU gauge + sparkline.
     pub gpu: Meter,
     /// ANE gauge + sparkline (ratio = `ane_w / max_ane_w`).
     pub ane: Meter,
     /// Package power text + sparkline (no overshoot).
     pub package: SparkText,
-    /// Thermal pressure.
-    pub thermals: Thermals,
+    /// Current RAM and swap utilization for the section heading.
+    pub memory_summary: String,
     /// RAM gauge + sparkline.
     pub ram: Meter,
     /// Swap gauge + sparkline.
@@ -157,8 +159,6 @@ pub(crate) struct GpuFrame {
     pub power_spark_max: u64,
     /// Peak text, `"Peak: {p1} | {w}"`.
     pub peak_text: String,
-    /// Thermal pressure.
-    pub thermals: Thermals,
     /// DVFM frequency table.
     pub freq_table: FreqTable,
 }
@@ -208,6 +208,8 @@ pub(crate) struct MemoryFrame {
 /// [`RenderedHeader`] / [`render_soc_rows`]).
 #[derive(Clone)]
 pub(crate) struct Frame {
+    /// Live thermal pressure displayed in the tab bar.
+    pub thermals: Thermals,
     /// Overview tab.
     pub overview: OverviewFrame,
     /// CPU tab.

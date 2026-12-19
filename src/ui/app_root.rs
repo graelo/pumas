@@ -10,17 +10,85 @@ use iocraft::prelude::*;
 use smol::channel::Receiver;
 
 use crate::{
-    backend::frame::{Frame, RenderedHeader, SocRows},
+    backend::frame::{Frame, OverviewFrame, RenderedHeader, SocRows},
     ui::{
-        components::{tab_bar::tab_bar, title_bar::title_bar},
+        components::{
+            shortcut_help::shortcut_help,
+            tab_bar::{TAB_BAR_ROWS, tab_bar},
+            title_bar::{TITLE_BAR_ROWS, title_bar},
+        },
+        layout::OverviewLayout,
+        overview_state::OverviewUi,
         theme::Theme,
-        viewport::{NUM_TABS, TabScroll, scroll_event, viewport},
+        viewport::{NUM_TABS, ScrollState, TabScroll, reveal_section, scroll_event, viewport},
         views::{cpu::cpu, gpu::gpu, memory::memory, overview::overview, soc::soc, splash::splash},
     },
 };
 
-/// One title row plus the three rows of the bordered tab bar.
-const CHROME_ROWS: u16 = 4;
+const CHROME_ROWS: u16 = TITLE_BAR_ROWS + TAB_BAR_ROWS;
+const OVERVIEW_TAB: usize = 0;
+
+fn overview_key(
+    key: &KeyEvent,
+    frame: &OverviewFrame,
+    mut ui: State<OverviewUi>,
+    scroll: ScrollState,
+    width: u16,
+    rows: u16,
+) {
+    let KeyEvent {
+        code,
+        kind,
+        modifiers,
+        ..
+    } = *key;
+    if rows == 0 || kind == KeyEventKind::Release {
+        return;
+    }
+    // Some terminals send an uppercase character without a Shift modifier.
+    let all_histories = match code {
+        KeyCode::Char('Z') => modifiers.is_empty() || modifiers == KeyModifiers::SHIFT,
+        KeyCode::Char('z') => modifiers == KeyModifiers::SHIFT,
+        _ => false,
+    };
+    if all_histories && kind == KeyEventKind::Press {
+        let mut next = ui.get();
+        next.toggle_all_histories();
+        ui.set(next);
+        return;
+    }
+    if !modifiers.is_empty() {
+        return;
+    }
+    let forward = match code {
+        KeyCode::Down | KeyCode::Char('j') => Some(true),
+        KeyCode::Up | KeyCode::Char('k') => Some(false),
+        KeyCode::Left | KeyCode::Right | KeyCode::Char('z') if kind == KeyEventKind::Press => None,
+        _ => return,
+    };
+    let mut next = ui.get();
+    let previous = next;
+    let lay = OverviewLayout::for_frame(usize::from(width), usize::from(rows), frame);
+    let sections = lay.sections(next);
+    let in_view = scroll.get()[OVERVIEW_TAB].visible_rows(rows);
+    let heading_visible = in_view.contains(&sections[next.focus.index()].start);
+    if let Some(forward) = forward {
+        next.move_focus(&sections, in_view, forward);
+        if next.focus != previous.focus || !heading_visible {
+            reveal_section(scroll, OVERVIEW_TAB, rows, &sections[next.focus.index()]);
+        }
+    } else if heading_visible {
+        match code {
+            KeyCode::Left => next.set_folded(true),
+            KeyCode::Right => next.set_folded(false),
+            KeyCode::Char('z') => next.toggle_history(),
+            _ => {}
+        }
+    }
+    if next != previous {
+        ui.set(next);
+    }
+}
 
 #[derive(Default, Props)]
 pub(crate) struct PumasAppProps {
@@ -44,8 +112,10 @@ pub(crate) fn PumasApp(
     let theme = props.theme;
 
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
-    let mut tab = hooks.use_state(|| 0usize);
+    let mut tab = hooks.use_state(|| OVERVIEW_TAB);
     let scroll = hooks.use_state(|| [TabScroll::default(); NUM_TABS]);
+    let overview_ui = hooks.use_state(OverviewUi::default);
+    let mut help_open = hooks.use_state(|| false);
     let mut should_exit = hooks.use_state(|| false);
     let system = hooks.use_context_mut::<SystemContext>();
 
@@ -71,9 +141,47 @@ pub(crate) fn PumasApp(
         should_exit.set(true);
     });
 
-    // Keyboard: quit + tab navigation. Keyboard and wheel can scroll the body.
+    // Overview reserves line keys for focus. Paging and wheel stay independent.
     hooks.use_terminal_events(move |event| {
-        scroll_event(scroll, tab.get(), CHROME_ROWS, height, &event);
+        if help_open.get() {
+            if matches!(
+                event,
+                TerminalEvent::Key(KeyEvent {
+                    kind: KeyEventKind::Press,
+                    ..
+                })
+            ) {
+                help_open.set(false);
+            }
+            return;
+        }
+        if matches!(
+            event,
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('?'),
+                kind: KeyEventKind::Press,
+                ..
+            })
+        ) && frame_state.read().is_some()
+        {
+            help_open.set(true);
+            return;
+        }
+        let active = tab.get();
+        scroll_event(
+            scroll,
+            active,
+            CHROME_ROWS,
+            height,
+            active != OVERVIEW_TAB,
+            &event,
+        );
+        if active == OVERVIEW_TAB
+            && let TerminalEvent::Key(key) = &event
+            && let Some(frame) = frame_state.read().as_ref()
+        {
+            overview_key(key, &frame.overview, overview_ui, scroll, width, rows);
+        }
         if let TerminalEvent::Key(KeyEvent {
             code,
             kind,
@@ -89,12 +197,17 @@ pub(crate) fn PumasApp(
                 KeyCode::Char('c') if modifiers.contains(KeyModifiers::CONTROL) => {
                     should_exit.set(true);
                 }
-                KeyCode::Left | KeyCode::BackTab => {
+                KeyCode::BackTab => {
                     let i = tab.get();
                     tab.set(if i == 0 { NUM_TABS - 1 } else { i - 1 });
                 }
-                KeyCode::Right | KeyCode::Tab => {
-                    tab.set((tab.get() + 1) % NUM_TABS);
+                KeyCode::Tab => {
+                    let step = if modifiers.contains(KeyModifiers::SHIFT) {
+                        NUM_TABS - 1
+                    } else {
+                        1
+                    };
+                    tab.set((tab.get() + step) % NUM_TABS);
                 }
                 _ => {}
             }
@@ -123,26 +236,30 @@ pub(crate) fn PumasApp(
     };
 
     let active = tab.get();
+    let tab_scroll = scroll.get()[active];
     let body = (rows > 0).then(|| {
         let content = match active {
             1 => cpu(&frame.cpu, w, theme),
             2 => gpu(&frame.gpu, w, theme),
             3 => memory(&frame.memory, w, theme),
             4 => soc(&soc_rows.read(), w, theme),
-            _ => overview(&frame.overview, w, usize::from(rows), theme),
+            _ => {
+                let ui = overview_ui.get();
+                let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview);
+                overview(&frame.overview, &lay, ui, theme)
+            }
         };
         viewport(content, rows, active, scroll)
     });
-    let hint = if rows > 0 {
-        scroll.get()[active].hint(rows)
-    } else {
-        ""
-    };
+    let hint = if rows > 0 { tab_scroll.hint(rows) } else { "" };
     let chrome = vec![
         title_bar(program_name, machine_desc, theme.accent, w),
-        tab_bar(active, theme.accent, w, hint),
+        tab_bar(active, theme, w, hint, &frame.thermals),
     ];
 
+    let help = help_open
+        .get()
+        .then(|| shortcut_help(width, height, theme.accent));
     element! {
         View(
             flex_direction: FlexDirection::Column,
@@ -151,6 +268,7 @@ pub(crate) fn PumasApp(
         ) {
             #(chrome)
             #(body)
+            #(help)
         }
     }
     .into_any()

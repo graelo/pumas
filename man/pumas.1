@@ -92,10 +92,25 @@ pumas generate-completion zsh > _pumas
 .fi
 .RE
 .SH INTERACTIVE CONTROLS
-Use Left/Right or Tab/Shift-Tab to switch tabs.
+Use Tab/Shift-Tab to switch tabs.
+In Overview, use Up/Down or k/j to focus a section.
+Use Left to fold it or Right to expand it.
+Press
+.B z
+to toggle history in an expanded section, or
+.B Shift+Z
+to hide all Overview histories and restore the previous choices on the next
+press.
+Folded sections still show a live summary.
 Overview adjusts its graphs to use one to four rows.
-If a tab has more rows than fit in the window, scroll its content with
-Up/Down, k/j, Page Up/Page Down, or the mouse wheel.
+.PP
+The tab bar shows live thermal pressure when space allows.
+Press
+.B ?
+for shortcuts, then any key to dismiss the overlay.
+.PP
+Scroll any tab with Page Up/Page Down or the mouse wheel.
+Outside Overview, Up/Down and k/j scroll by one row.
 Touchpad scrolling works when the terminal reports it as mouse wheel input.
 Press
 .BR Esc ,

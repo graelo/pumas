@@ -1,14 +1,14 @@
 //! GPU tab.
 //!
 //! A single bordered `GPU:` block (height 4) with two inner rows — top =
-//! activity | frequency, bottom = power | peak — then a `Thermals` block and the
-//! shared `Frequencies` table. Widths come from [`GpuLayout`]; strings arrive
+//! activity | frequency, bottom = power | peak — then the shared `Frequencies`
+//! table. Widths come from [`GpuLayout`]; strings arrive
 //! pre-formatted in the [`GpuFrame`].
 
 use iocraft::prelude::*;
 
 use crate::{
-    backend::frame::{GpuFrame, Thermals},
+    backend::frame::GpuFrame,
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
@@ -94,29 +94,6 @@ fn bottom_row(f: &GpuFrame, lay: &GpuLayout, theme: Theme) -> AnyElement<'static
     .into_any()
 }
 
-/// Build the `Thermals` block body (`Pressure: {x}`, accent when nominal else
-/// Yellow).
-fn thermals_panel(t: &Thermals, width: usize, theme: Theme) -> AnyElement<'static> {
-    let p_color = if t.is_nominal {
-        theme.accent
-    } else {
-        // ANSI index 3 (the standard-index yellow); the crossterm-named
-        // `Color::Yellow` is the bright index 11, which Solarized renders grey.
-        Color::AnsiValue(3)
-    };
-    let body = element! {
-        MixedText(
-            wrap: TextWrap::NoWrap,
-            contents: vec![
-                MixedTextContent::new("Pressure: "),
-                MixedTextContent::new(t.pressure.clone()).color(p_color),
-            ],
-        )
-    }
-    .into_any();
-    panel(" Thermals ", width, Color::Reset, body)
-}
-
 /// Render the full GPU tab at `width`.
 pub(crate) fn gpu(f: &GpuFrame, width: usize, theme: Theme) -> AnyElement<'static> {
     let lay = GpuLayout::new(width);
@@ -132,7 +109,6 @@ pub(crate) fn gpu(f: &GpuFrame, width: usize, theme: Theme) -> AnyElement<'stati
         View(flex_direction: FlexDirection::Column) {
             #(vec![
                 gpu_block,
-                thermals_panel(&f.thermals, width, theme),
                 freq_table_panel(&f.freq_table, width),
             ])
         }

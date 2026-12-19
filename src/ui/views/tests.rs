@@ -18,6 +18,8 @@ use crate::backend::frame::{
 use crate::ui::app_root::PumasApp;
 use crate::ui::components::tab_bar::tab_bar;
 use crate::ui::components::title_bar::title_bar;
+use crate::ui::layout::OverviewLayout;
+use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::snapshot::{assert_snapshot, render_to_text};
 use crate::ui::theme::Theme;
 use crate::ui::views::cpu::cpu;
@@ -47,32 +49,37 @@ fn meter(title: &str, ratio: f64) -> Meter {
 /// Build the M5 Max Overview fixture matching the reference screenshot.
 fn fixture() -> OverviewFrame {
     OverviewFrame {
-        cpu_clusters_title: " CPU Clusters: 178.98 mW (peak: 2.94 W) ".to_string(),
+        cpu_summary: "178.98 mW (peak: 2.94 W)".to_string(),
         e_meters: vec![],
         p_meters: vec![
             meter("P0-Cluster: 0.0 % @ 0 MHz (peak: 0.0 %)", 0.0),
             meter("P1-Cluster: 6.6 % @ 1437 MHz (peak: 9.8 %)", 0.066),
         ],
         s_meters: vec![meter("S-Cluster: 0.6 % @ 1991 MHz (peak: 10.8 %)", 0.006)],
+        gpu_summary: "GPU 5.8% · ANE 0.0% · 72.95 mW".to_string(),
         gpu: meter(
             "GPU: 5.8 % @ 338 MHz | 72.95 mW (peak: 10.2 % | 121.64 mW)",
             0.058,
         ),
         ane: meter("ANE: 0.0 % | 0.00 W (peak: 0.0 % | 0.00 W)", 0.0),
         package: SparkText {
-            title: "CPU+GPU+ANE: 251.93 mW (peak: 2.97 W)".to_string(),
+            summary: "251.93 mW (peak: 2.97 W)".to_string(),
             spark: ramp(120, 300),
             spark_max: 300,
         },
-        thermals: Thermals {
-            pressure: "Nominal".to_string(),
-            is_nominal: true,
-        },
+        memory_summary: "RAM 41.4% · SWAP 0.0% · 53.0 GiB RAM used".to_string(),
         ram: meter(
             "Memory Used: 41.4 % = 53.0 GiB / 128.0 GiB (peak: 41.5 % = 53.1 GiB)",
             0.414,
         ),
         swap: meter("SWAP: 0.0 % = 0.0 B / 0.0 B (peak: 0.0 B)", 0.0),
+    }
+}
+
+fn thermals_fixture() -> Thermals {
+    Thermals {
+        pressure: "Nominal".into(),
+        is_nominal: true,
     }
 }
 
@@ -85,14 +92,35 @@ fn title_bar_snapshot() {
         theme.accent,
         120,
     );
-    assert_snapshot("title_bar", &render_to_text(el, 120));
+    assert_flat_snapshot("title_bar", &render_to_text(el, 120));
 }
 
 #[test]
 fn tab_bar_overview_active_snapshot() {
     let theme = Theme::default();
-    let el = tab_bar(0, theme.accent, 120, "");
-    assert_snapshot("tab_bar_overview", &render_to_text(el, 120));
+    let mut el = tab_bar(0, theme, 120, "", &thermals_fixture());
+    let canvas = el.render(Some(120));
+    assert_flat_snapshot("tab_bar_overview", &canvas.to_string());
+    for col in 0..10 {
+        let cell = canvas.cell(col, 0).unwrap();
+        let style = cell.text_style().unwrap();
+        assert_eq!(style.weight, Weight::Bold);
+        assert_eq!(style.color, Some(theme.accent));
+        assert_eq!(cell.background_color, Some(theme.history_bg));
+        assert!(!style.invert);
+    }
+    let next = canvas.cell(12, 0).unwrap().text_style().unwrap();
+    assert!(!next.invert);
+    assert_eq!(next.weight, Weight::Normal);
+}
+
+#[test]
+fn narrow_tab_bar_prioritizes_overflow_over_thermal_status() {
+    let el = tab_bar(0, Theme::default(), 47, "↓ more", &thermals_fixture());
+    let text = render_to_text(el, 47);
+    assert!(text.contains("Overview · CPU · GPU · Memory · SoC"));
+    assert!(text.contains("↓ more"));
+    assert!(!text.contains("Thermals"));
 }
 
 #[test]
@@ -103,34 +131,91 @@ fn splash_snapshot() {
 
 #[test]
 fn overview_snapshot() {
-    let theme = Theme::default();
-    let f = fixture();
-    let el = overview(&f, 120, 33, theme);
-    assert_snapshot("overview", &render_to_text(el, 120));
+    assert_flat_snapshot(
+        "overview",
+        &overview_text(&fixture(), 120, 28, OverviewUi::default()),
+    );
 }
 
 /// At 120 columns the RAM title is clipped at the half boundary; a wider
 /// terminal shows it in full and confirms the paired-cluster geometry scales.
 #[test]
 fn overview_wide_snapshot() {
-    let theme = Theme::default();
-    let f = fixture();
-    let el = overview(&f, 160, 33, theme);
-    assert_snapshot("overview_wide", &render_to_text(el, 160));
+    assert_flat_snapshot(
+        "overview_wide",
+        &overview_text(&fixture(), 160, 28, OverviewUi::default()),
+    );
+}
+
+fn overview_text(f: &OverviewFrame, width: usize, rows: usize, ui: OverviewUi) -> String {
+    let lay = OverviewLayout::for_frame(width, rows, f);
+    render_to_text(overview(f, &lay, ui, Theme::default()), width)
 }
 
 #[test]
-fn overview_compact_and_tall_keep_package_and_thermals_aligned() {
+fn overview_mixed_panel_states_narrow_snapshot() {
+    let mut ui = OverviewUi::default();
+    ui.focus = OverviewPanel::GpuAne;
+    ui.set_folded(true);
+    ui.focus = OverviewPanel::MemorySwap;
+    ui.toggle_history();
+    let text = overview_text(&fixture(), 56, 23, ui);
+    assert!(text.contains("…  history off"));
+    assert_flat_snapshot("overview_narrow_mixed", &text);
+}
+
+#[test]
+fn only_the_focused_panel_title_is_accented_and_underlined() {
+    let theme = Theme::default();
+    let f = fixture();
+    let layout = OverviewLayout::for_frame(120, 27, &f);
+    let ui = OverviewUi::default();
+    let mut view = overview(&f, &layout, ui, theme);
+    let canvas = view.render(Some(120));
+    let gpu_heading = layout.sections(ui)[OverviewPanel::GpuAne.index()].start;
+    for (row, focused) in [(0, true), (gpu_heading, false)] {
+        let title = canvas.cell(2, row).unwrap().text_style().unwrap();
+        assert_eq!(title.weight, Weight::Bold);
+        assert_eq!(title.underline, focused);
+        assert_eq!(title.color, focused.then_some(theme.accent));
+        let disclosure = canvas.cell(0, row).unwrap();
+        assert_eq!(disclosure.text(), Some("▾"));
+        assert!(!disclosure.text_style().unwrap().underline);
+    }
+}
+
+/// Borderless views often end in styled space cells. Glyph snapshots don't
+/// track those styles; keep only the visible text and the row breaks.
+fn assert_flat_snapshot(name: &str, text: &str) {
+    let mut visible = String::with_capacity(text.len());
+    for line in text.lines() {
+        visible.push_str(line.trim_end());
+        visible.push('\n');
+    }
+    assert_snapshot(name, &visible);
+}
+
+#[test]
+fn overview_reserves_history_rows_without_blank_cluster_gaps() {
     let mut f = fixture();
     // Missing readings must not shrink a chart's reserved space.
     f.package.spark.clear();
     f.swap.spark.clear();
     for (available_rows, expected_rows) in
-        [(20, 22), (26, 23), (27, 27), (33, 33), (38, 38), (60, 38)]
+        [(15, 17), (18, 17), (22, 22), (28, 27), (33, 32), (60, 32)]
     {
-        let output = render_to_text(overview(&f, 120, available_rows, Theme::default()), 120);
+        let output = overview_text(&f, 120, available_rows, OverviewUi::default());
         assert_eq!(output.lines().count(), expected_rows);
-        assert!(output.lines().any(|line| line.matches('└').count() == 2));
+        assert!(!output.contains("Thermals"));
+        let layout = OverviewLayout::for_frame(120, available_rows, &f);
+        let s_heading = 1 + 2 + layout.spark_height;
+        assert!(
+            output
+                .lines()
+                .nth(s_heading)
+                .unwrap()
+                .starts_with("  S-Cluster:")
+        );
     }
 }
 
@@ -148,23 +233,23 @@ async fn body_matches(
         while let Some(canvas) = frames.next().await {
             let rendered = canvas.to_string();
             let lines: Vec<_> = rendered.lines().collect();
-            if lines.len() < 4 || lines.len() > viewport + 4 {
+            if lines.len() != viewport + 3 {
                 continue;
             }
-            let matches_body = lines[4..]
+            let matches_body = lines[3..]
                 .iter()
                 .take(expected.len())
                 .copied()
                 .eq(expected.iter().copied());
-            let mut last_words = lines[2].trim_end_matches('│').split_whitespace().rev();
-            let visible_arrow = (last_words.next() == Some("more"))
-                .then(|| last_words.next())
-                .flatten();
-            let matches_hint = hint.split_whitespace().next() == visible_arrow;
+            let status = lines[1]
+                .split_once("SoC")
+                .map_or("", |(_, right)| right.trim());
+            let matches_hint = status.starts_with(if hint.is_empty() { "Thermals:" } else { hint });
             if matches_body && matches_hint {
-                assert!(lines[0].starts_with("Pumas fixture"));
-                assert!(lines[2].contains("Overview │ CPU │ GPU │ Memory │ SoC"));
-                assert!(lines[3].starts_with('└'));
+                assert!(lines[0].starts_with("Pumas fixture  help: ?"));
+                assert!(lines[1].contains("Overview · CPU · GPU · Memory · SoC"));
+                assert!(lines[1].trim_end().ends_with("Thermals: Nominal"));
+                assert!(lines[2].starts_with('─') && lines[2].chars().all(|c| c == '─'));
                 return;
             }
         }
@@ -187,21 +272,21 @@ fn resize_and_scroll_tab_bodies() {
         cpu_frame.clusters[0]
             .cpus
             .extend((20..32).map(|id| cpu_core(id, 0.0, "0 MHz", 0.0)));
-        let compact = render_to_text(overview(&overview_frame, 120, 20, theme), 120);
-        let at_reported_size = render_to_text(overview(&overview_frame, 120, 26, theme), 120);
-        // The last full row before the bottom border contains the RAM history.
+        let ui = OverviewUi::default();
+        let compact = overview_text(&overview_frame, 120, 15, ui);
+        let at_reported_size = overview_text(&overview_frame, 120, 27, ui);
         assert!(
             at_reported_size
                 .lines()
-                .rev()
-                .nth(1)
+                .last()
                 .is_some_and(|line| line.contains('█'))
         );
-        let tall = render_to_text(overview(&overview_frame, 120, 38, theme), 120);
+        let tall = overview_text(&overview_frame, 120, 33, ui);
         let cpu_body = render_to_text(cpu(&cpu_frame, 120, theme), 120);
 
         let (tx, rx) = smol::channel::unbounded();
         tx.try_send(Frame {
+            thermals: thermals_fixture(),
             overview: overview_frame,
             cpu: cpu_frame,
             gpu: gpu_fixture(),
@@ -224,42 +309,42 @@ fn resize_and_scroll_tab_bodies() {
         let wheel = |kind| {
             events
                 .try_send(TerminalEvent::FullscreenMouse(FullscreenMouseEvent::new(
-                    kind, 10, 5,
+                    kind, 10, 3,
                 )))
                 .unwrap()
         };
 
         // At #134's reproduction size the whole dashboard now fits.
         resize(30);
-        body_matches(&mut frames, &at_reported_size, 26, 0, "").await;
+        body_matches(&mut frames, &at_reported_size, 27, 0, "").await;
 
-        // A shorter window still scrolls to the last chart and its border.
-        resize(24);
-        body_matches(&mut frames, &compact, 20, 0, "↓ more").await;
+        // A shorter window still scrolls to the last chart.
+        resize(18);
+        body_matches(&mut frames, &compact, 15, 0, "↓ more").await;
         wheel(MouseEventKind::ScrollDown);
-        body_matches(&mut frames, &compact, 20, 2, "↑ more").await;
+        body_matches(&mut frames, &compact, 15, 2, "↑ more").await;
         wheel(MouseEventKind::ScrollUp);
-        body_matches(&mut frames, &compact, 20, 0, "↓ more").await;
+        body_matches(&mut frames, &compact, 15, 0, "↓ more").await;
         key(KeyCode::PageDown);
-        body_matches(&mut frames, &compact, 20, 2, "↑ more").await;
+        body_matches(&mut frames, &compact, 15, 2, "↑ more").await;
 
         // Growing the viewport clears the old offset without another sample.
-        resize(42);
-        body_matches(&mut frames, &tall, 38, 0, "").await;
-        resize(14);
+        resize(36);
+        body_matches(&mut frames, &tall, 33, 0, "").await;
+        resize(13);
         body_matches(&mut frames, &compact, 10, 0, "↓ more").await;
         key(KeyCode::PageDown);
-        body_matches(&mut frames, &compact, 10, 9, "↑↓ more").await;
+        body_matches(&mut frames, &compact, 10, 7, "↑ more").await;
 
         // Tabs keep separate offsets. Paging goes through a tall CPU panel,
         // not just between panels, and can reach the last line of the table.
-        key(KeyCode::Right);
+        key(KeyCode::Tab);
         body_matches(&mut frames, &cpu_body, 10, 0, "↓ more").await;
         key(KeyCode::PageDown);
         body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
-        key(KeyCode::Left);
-        body_matches(&mut frames, &compact, 10, 9, "↑↓ more").await;
-        key(KeyCode::Right);
+        key(KeyCode::BackTab);
+        body_matches(&mut frames, &compact, 10, 7, "↑ more").await;
+        key(KeyCode::Tab);
         body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
         for offset in [18, 27, 33] {
             key(KeyCode::PageDown);
@@ -270,6 +355,185 @@ fn resize_and_scroll_tab_bodies() {
             };
             body_matches(&mut frames, &cpu_body, 10, offset, hint).await;
         }
+    });
+}
+
+#[test]
+fn overview_panel_controls_and_offscreen_focus() {
+    smol::block_on(async {
+        let overview_frame = fixture();
+        let (tx, rx) = smol::channel::unbounded();
+        tx.try_send(Frame {
+            thermals: thermals_fixture(),
+            overview: overview_frame.clone(),
+            cpu: cpu_fixture(),
+            gpu: gpu_fixture(),
+            memory: memory_fixture(),
+        })
+        .unwrap();
+        let (events, event_rx) = smol::channel::unbounded();
+        let header = RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        };
+        let mut app =
+            element!(PumasApp(rx: Some(rx), header: Some(header), theme: Theme::default()));
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        let resize = |height| events.try_send(TerminalEvent::Resize(120, height)).unwrap();
+        let key = |code| {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap()
+        };
+        let rendered = |rows, ui| overview_text(&overview_frame, 120, rows, ui);
+        let mut ui = OverviewUi::default();
+
+        resize(31);
+        body_matches(&mut frames, &rendered(28, ui), 28, 0, "").await;
+        key(KeyCode::Char('j'));
+        ui.focus = OverviewPanel::GpuAne;
+        body_matches(&mut frames, &rendered(28, ui), 28, 0, "").await;
+        key(KeyCode::Char('z'));
+        ui.toggle_history();
+        let live = rendered(28, ui);
+        assert!(live.contains("history off"));
+        assert!(live.contains("GPU: 5.8 % @ 338 MHz"));
+        body_matches(&mut frames, &live, 28, 0, "").await;
+
+        key(KeyCode::Char('Z')); // Uppercase alone is common in terminal input.
+        ui.toggle_all_histories();
+        let no_history = rendered(28, ui);
+        assert_eq!(no_history.matches("history off").count(), 4);
+        body_matches(&mut frames, &no_history, 28, 0, "").await;
+        key(KeyCode::Char('z')); // Don't change a panel's history while masked.
+        let mut shifted = KeyEvent::new(KeyEventKind::Press, KeyCode::Char('z'));
+        shifted.modifiers = KeyModifiers::SHIFT;
+        events.try_send(TerminalEvent::Key(shifted)).unwrap();
+        ui.toggle_all_histories();
+        body_matches(&mut frames, &live, 28, 0, "").await;
+
+        key(KeyCode::Left);
+        ui.set_folded(true);
+        let folded = rendered(28, ui);
+        assert!(folded.contains("▸ GPU & ANE  GPU 5.8%"));
+        assert!(!folded.contains("GPU: 5.8 % @ 338 MHz"));
+        body_matches(&mut frames, &folded, 28, 0, "").await;
+        key(KeyCode::Char(' ')); // Space no longer expands the panel.
+        key(KeyCode::Char('z')); // Don't change a hidden history preference.
+        key(KeyCode::Left); // Folding a folded panel is a no-op.
+        key(KeyCode::Right);
+        body_matches(&mut frames, &live, 28, 0, "").await;
+        key(KeyCode::Right); // Expanding an expanded panel is a no-op.
+        key(KeyCode::Left);
+        body_matches(&mut frames, &folded, 28, 0, "").await;
+        key(KeyCode::Right);
+        body_matches(&mut frames, &live, 28, 0, "").await;
+        ui.set_folded(false);
+        key(KeyCode::Char('z'));
+        ui.toggle_history();
+        body_matches(&mut frames, &rendered(28, ui), 28, 0, "").await;
+        key(KeyCode::Up);
+        ui.focus = OverviewPanel::Cpu;
+        body_matches(&mut frames, &rendered(28, ui), 28, 0, "").await;
+
+        resize(11);
+        body_matches(&mut frames, &rendered(8, ui), 8, 0, "↓ more").await;
+        // Paging moves the viewport without silently changing panel focus.
+        key(KeyCode::PageDown);
+        body_matches(&mut frames, &rendered(8, ui), 8, 7, "↑↓ more").await;
+        key(KeyCode::Left); // CPU's heading is offscreen.
+        key(KeyCode::Char('j'));
+        ui.focus = OverviewPanel::GpuAne;
+        body_matches(&mut frames, &rendered(8, ui), 8, 7, "↑↓ more").await;
+        key(KeyCode::Down);
+        ui.focus = OverviewPanel::Package;
+        body_matches(&mut frames, &rendered(8, ui), 8, 7, "↑↓ more").await;
+        key(KeyCode::Down);
+        ui.focus = OverviewPanel::MemorySwap;
+        body_matches(&mut frames, &rendered(8, ui), 8, 9, "↑ more").await;
+    });
+}
+
+async fn wait_for_text(frames: &mut (impl Stream<Item = Canvas> + Unpin), needle: &str) -> String {
+    smol::future::race(
+        async {
+            while let Some(canvas) = frames.next().await {
+                let rendered = canvas.to_string();
+                if rendered.contains(needle) {
+                    return rendered;
+                }
+            }
+            panic!("the mock UI exited before displaying {needle:?}");
+        },
+        async {
+            smol::Timer::after(Duration::from_secs(3)).await;
+            panic!("expected {needle:?}");
+        },
+    )
+    .await
+}
+
+#[test]
+fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() {
+    smol::block_on(async {
+        let (tx, rx) = smol::channel::unbounded();
+        let mut frame = Frame {
+            thermals: thermals_fixture(),
+            overview: fixture(),
+            cpu: cpu_fixture(),
+            gpu: gpu_fixture(),
+            memory: memory_fixture(),
+        };
+        let normal = overview_text(&frame.overview, 120, 28, OverviewUi::default());
+        tx.try_send(frame.clone()).unwrap();
+        let (events, event_rx) = smol::channel::unbounded();
+        let header = RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        };
+        let mut app =
+            element!(PumasApp(rx: Some(rx), header: Some(header), theme: Theme::default()));
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        let key = |code| {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap()
+        };
+        events.try_send(TerminalEvent::Resize(120, 31)).unwrap();
+        body_matches(&mut frames, &normal, 28, 0, "").await;
+
+        key(KeyCode::Char('?'));
+        let help = wait_for_text(&mut frames, "Shortcuts · press any key to close").await;
+        assert!(help.contains("Fold / expand the focused panel"));
+        assert!(help.contains("Shift+Z             Hide / restore all Overview histories"));
+        assert!(!help.contains("Toggle panel folding"));
+        // Tab closes the overlay, but does not change tabs until pressed again.
+        key(KeyCode::Tab);
+        body_matches(&mut frames, &normal, 28, 0, "").await;
+        key(KeyCode::Tab);
+        body_matches(
+            &mut frames,
+            &render_to_text(cpu(&frame.cpu, 120, Theme::default()), 120),
+            28,
+            0,
+            "↓ more",
+        )
+        .await;
+
+        frame.thermals = Thermals {
+            pressure: "Heavy".into(),
+            is_nominal: false,
+        };
+        tx.try_send(frame).unwrap();
+        let hot = wait_for_text(&mut frames, "Thermals: Heavy").await;
+        assert!(
+            hot.lines()
+                .nth(1)
+                .unwrap()
+                .trim_end()
+                .ends_with("Thermals: Heavy")
+        );
+        assert!(!hot.lines().skip(3).any(|line| line.contains("Thermals")));
     });
 }
 
@@ -372,10 +636,6 @@ fn gpu_fixture() -> GpuFrame {
         power_spark: vec![1; 8],
         power_spark_max: 105,
         peak_text: "Peak: 10.9 % | 121.64 mW".to_string(),
-        thermals: Thermals {
-            pressure: "Nominal".to_string(),
-            is_nominal: true,
-        },
         freq_table: FreqTable {
             rows: vec![
                 (

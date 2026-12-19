@@ -39,11 +39,20 @@ to gather metrics.
 sudo pumas run
 ```
 
-Use `←`/`→` or `Tab`/`Shift-Tab` to switch tabs. Overview adjusts its graphs to
-use one to four rows. If a tab has more rows than fit in the window, scroll with
-`↑`/`↓`, `k`/`j`, `Page Up`/`Page Down`, or the mouse wheel. Touchpad scrolling
-works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
-or `Ctrl-C` to quit.
+Use `Tab`/`Shift-Tab` to switch tabs. In Overview, use `↑`/`↓` or `k`/`j` to
+focus a section. Use `←` to fold it or `→` to expand it.
+Press `z` to toggle only the history in an expanded section, or `Shift+Z` to
+hide all Overview histories and restore the previous choices on the next press.
+Folded sections still show a live summary. Overview graphs adjust from one to
+four rows.
+
+The tab bar shows live thermal pressure when space allows. Press `?` for
+shortcuts, then any key to dismiss the overlay.
+
+Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Outside Overview,
+`↑`/`↓` and `k`/`j` scroll by one row. Touchpad scrolling works when the
+terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`, or `Ctrl-C` to
+quit.
 
 ### Screenshots
 

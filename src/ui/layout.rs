@@ -7,21 +7,35 @@
 //!
 //! [`Frame`]: crate::backend::frame::Frame
 
-use crate::backend::frame::OverviewFrame;
+use std::ops::Range;
+
+use crate::{
+    backend::frame::OverviewFrame,
+    ui::overview_state::{OverviewPanel, OverviewUi, PanelMode},
+};
 
 /// 2-column gap between paired halves.
 pub(crate) const GAP: usize = 2;
+/// Align the panel body with the heading text after its disclosure marker.
+pub(crate) const BODY_INSET: u32 = 2;
 
-/// Overview content height for a given history size and cluster spacing.
-fn overview_rows(cluster_bands: usize, spark_rows: usize, cluster_gap: u32) -> usize {
-    let meter_bands = cluster_bands + 2; // CPU bands, GPU/ANE, and Memory/SWAP
-    let borders = 4 * 2; // two border rows per stacked panel
-    let meter_rows = 2 + spark_rows; // title, gauge, and history
-    let package_rows = 1 + spark_rows; // Package shares a row with Thermals
-    borders
-        + meter_bands * meter_rows
-        + package_rows
-        + cluster_bands.saturating_sub(1) * cluster_gap as usize
+/// Includes the heading, which stays visible in every state.
+fn panel_rows(
+    panel: OverviewPanel,
+    mode: PanelMode,
+    cluster_bands: usize,
+    spark_rows: usize,
+) -> usize {
+    if mode == PanelMode::Folded {
+        return 1;
+    }
+    let history = mode.history_rows(spark_rows);
+    let meter_rows = 2 + history; // title, gauge, and history
+    1 + match panel {
+        OverviewPanel::Cpu => cluster_bands * meter_rows,
+        OverviewPanel::GpuAne | OverviewPanel::MemorySwap => meter_rows,
+        OverviewPanel::Package => history, // the live reading is in the heading
+    }
 }
 
 /// Number of horizontal blocks for `n` clusters: `ceil(n / 2)` (the clusters
@@ -43,8 +57,7 @@ pub(crate) fn last_n(data: &[u64], n: usize) -> Vec<u64> {
 pub(crate) struct OverviewLayout {
     /// Total terminal width.
     pub width: usize,
-    /// Width inside a full-width panel's left/right borders (`width - 2`). Also
-    /// the width of a single (un-paired) cluster cell and its gauge/sparkline.
+    /// Content width after the left inset; also the width of an unpaired CPU band.
     pub inner_width: usize,
     /// Width of one half-cell in a paired row (`(inner_width - GAP) / 2`).
     /// Used for paired clusters and the GPU/ANE and RAM/SWAP halves.
@@ -53,34 +66,30 @@ pub(crate) struct OverviewLayout {
     pub gap: usize,
     /// Height in rows of each Overview sparkline.
     pub spark_height: usize,
-    /// Blank rows between CPU cluster bands (one normally, zero when compact).
-    pub cluster_gap: u32,
-    /// Outer width of the Package panel (`7/10` of `width`).
-    pub package_width: usize,
-    /// Package sparkline width (`package_width - 2`, inside its borders).
-    pub package_inner: usize,
-    /// Outer width of the Thermals panel (`3/10` of `width`).
-    pub thermals_width: usize,
+    cluster_bands: usize,
 }
 
 impl OverviewLayout {
     /// Compute geometry for the dimensions below the tab bar and the given
     /// numbers of efficiency, performance, and super clusters.
     fn new(width: usize, rows: usize, n_e: usize, n_p: usize, n_s: usize) -> Self {
-        let inner_width = width.saturating_sub(2);
+        let inner_width = width.saturating_sub(BODY_INSET as usize);
         let half_width = inner_width.saturating_sub(GAP) / 2;
 
         let cluster_bands = num_blocks_for(n_e) + num_blocks_for(n_p) + num_blocks_for(n_s);
-        // Drop whitespace before cutting chart rows. Below the compact minimum,
-        // keep one chart row and let the viewport scroll.
-        let (spark_height, cluster_gap) = [(4, 1), (3, 1), (3, 0), (2, 1), (2, 0), (1, 1)]
+        // Size against all-visible sections so folding or hiding history frees
+        // rows without changing any other chart's scale. Below the minimum,
+        // keep one chart row and scroll.
+        let spark_height = [4, 3, 2]
             .into_iter()
-            .find(|&(spark, gap)| overview_rows(cluster_bands, spark, gap) <= rows)
-            .unwrap_or((1, 0));
-
-        // Package + Thermals share the row 7/10 vs 3/10 (the original Ratio).
-        let package_width = width * 7 / 10;
-        let thermals_width = width.saturating_sub(package_width);
+            .find(|&spark| {
+                OverviewPanel::ALL
+                    .into_iter()
+                    .map(|panel| panel_rows(panel, PanelMode::History, cluster_bands, spark))
+                    .sum::<usize>()
+                    <= rows
+            })
+            .unwrap_or(1);
 
         Self {
             width,
@@ -88,11 +97,23 @@ impl OverviewLayout {
             half_width,
             gap: GAP,
             spark_height,
-            cluster_gap,
-            package_width,
-            package_inner: package_width.saturating_sub(2),
-            thermals_width,
+            cluster_bands,
         }
+    }
+
+    pub(crate) fn panel_height(&self, panel: OverviewPanel, mode: PanelMode) -> usize {
+        panel_rows(panel, mode, self.cluster_bands, self.spark_height)
+    }
+
+    /// The rendered row ranges, shared by focus navigation and view construction.
+    pub(crate) fn sections(&self, ui: OverviewUi) -> [Range<usize>; OverviewPanel::ALL.len()] {
+        let mut start = 0;
+        OverviewPanel::ALL.map(|panel| {
+            let end = start + self.panel_height(panel, ui.mode(panel));
+            let range = start..end;
+            start = end;
+            range
+        })
     }
 
     /// Compute the geometry directly from an [`OverviewFrame`].
@@ -264,54 +285,38 @@ mod tests {
     #[test]
     fn paired_halves_plus_gap_fill_inner_width() {
         // At width 120 each paired cluster half is 58 wide with a 2-col gap.
-        let l = OverviewLayout::new(120, 33, 0, 2, 1);
+        let l = OverviewLayout::new(120, 28, 0, 2, 1);
         assert_eq!(l.inner_width, 118);
         assert_eq!(l.half_width, 58);
         assert_eq!(l.half_width * 2 + l.gap, l.inner_width);
     }
 
     #[test]
-    fn package_and_thermals_split_seven_three() {
-        let l = OverviewLayout::new(120, 33, 0, 2, 1);
-        assert_eq!(l.package_width, 84);
-        assert_eq!(l.thermals_width, 36);
-        assert_eq!(l.package_width + l.thermals_width, 120);
-        assert_eq!(l.package_inner, 82);
-    }
-
-    #[test]
     fn overview_graphs_adapt_to_body_rows() {
-        // Two cluster bands, three other history bands, and one cluster gap.
+        // Two CPU bands and three other history bands, with no gaps.
         for (rows, expected) in [
-            (0, (1, 0)),
-            (21, (1, 0)),
-            (22, (1, 0)),
-            (23, (1, 1)),
-            (26, (1, 1)),
-            (27, (2, 0)),
-            (28, (2, 1)),
-            (31, (2, 1)),
-            (32, (3, 0)),
-            (33, (3, 1)),
-            (37, (3, 1)),
-            (38, (4, 1)),
-            (100, (4, 1)),
+            (0, 1),
+            (16, 1),
+            (17, 1),
+            (21, 1),
+            (22, 2),
+            (26, 2),
+            (27, 3),
+            (31, 3),
+            (32, 4),
+            (100, 4),
         ] {
             let layout = OverviewLayout::new(120, rows, 0, 2, 1);
-            assert_eq!(
-                (layout.spark_height, layout.cluster_gap),
-                expected,
-                "{rows} rows"
-            );
+            assert_eq!(layout.spark_height, expected, "{rows} rows");
         }
     }
 
     #[test]
     fn overview_height_accounts_for_separately_paired_cluster_kinds() {
         // Zero, one, and three CPU bands (E/P/S pair independently).
-        assert_eq!(OverviewLayout::new(120, 33, 0, 0, 0).spark_height, 4);
-        assert_eq!(OverviewLayout::new(120, 33, 0, 1, 0).spark_height, 4);
-        assert_eq!(OverviewLayout::new(120, 33, 1, 1, 1).spark_height, 2);
+        assert_eq!(OverviewLayout::new(120, 28, 0, 0, 0).spark_height, 4);
+        assert_eq!(OverviewLayout::new(120, 28, 0, 1, 0).spark_height, 4);
+        assert_eq!(OverviewLayout::new(120, 28, 1, 1, 1).spark_height, 2);
     }
 
     #[test]

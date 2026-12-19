@@ -9,6 +9,7 @@
 pub(crate) mod gauge;
 pub(crate) mod line_gauge;
 pub(crate) mod panel;
+pub(crate) mod shortcut_help;
 pub(crate) mod sparkline;
 pub(crate) mod tab_bar;
 pub(crate) mod title_bar;

@@ -1,5 +1,7 @@
 //! A clipped scroll viewport with one position per tab.
 
+use std::ops::Range;
+
 use iocraft::prelude::*;
 
 use crate::ui::components::tab_bar::TAB_TITLES;
@@ -24,6 +26,11 @@ impl TabScroll {
         self.offset.min(self.max_offset(rows))
     }
 
+    pub(crate) fn visible_rows(self, rows: u16) -> Range<usize> {
+        let start = usize::from(self.offset(rows));
+        start..start + usize::from(rows)
+    }
+
     pub(crate) fn hint(self, rows: u16) -> &'static str {
         match (
             self.offset(rows) > 0,
@@ -37,6 +44,30 @@ impl TabScroll {
     }
 }
 
+/// Reveal a section without scrolling farther than necessary. If it is taller
+/// than the viewport, start at its heading so it can be paged through.
+pub(crate) fn reveal_section(
+    mut state: ScrollState,
+    tab: usize,
+    rows: u16,
+    section: &Range<usize>,
+) {
+    let mut tabs = state.get();
+    let scroll = &mut tabs[tab];
+    let start = u16::try_from(section.start).unwrap_or(u16::MAX);
+    let end = u16::try_from(section.end).unwrap_or(u16::MAX);
+    let offset = if end - start > rows {
+        start
+    } else {
+        scroll.offset(rows).clamp(end.saturating_sub(rows), start)
+    }
+    .min(scroll.max_offset(rows));
+    if scroll.offset != offset {
+        scroll.offset = offset;
+        state.set(tabs);
+    }
+}
+
 /// Scroll only when the event acts on the tab body. Page moves keep one row
 /// of overlap so the user can retain their place in long tables.
 pub(crate) fn scroll_event(
@@ -44,6 +75,7 @@ pub(crate) fn scroll_event(
     tab: usize,
     chrome_rows: u16,
     height: u16,
+    line_scroll: bool,
     event: &TerminalEvent,
 ) {
     let rows = height.saturating_sub(chrome_rows);
@@ -54,8 +86,8 @@ pub(crate) fn scroll_event(
     let delta = match event {
         TerminalEvent::Key(KeyEvent { code, kind, .. }) if *kind != KeyEventKind::Release => {
             match code {
-                KeyCode::Up | KeyCode::Char('k') => -1,
-                KeyCode::Down | KeyCode::Char('j') => 1,
+                KeyCode::Up | KeyCode::Char('k') if line_scroll => -1,
+                KeyCode::Down | KeyCode::Char('j') if line_scroll => 1,
                 KeyCode::PageUp => -page,
                 KeyCode::PageDown => page,
                 _ => return,
