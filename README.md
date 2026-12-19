@@ -39,8 +39,11 @@ to gather metrics.
 sudo pumas run
 ```
 
-Use the arrow keys to switch between tabs. Press `Esc`, `q`, `x`, or `Ctrl-C`
-to quit.
+Use `←`/`→` or `Tab`/`Shift-Tab` to switch tabs. Overview adjusts its graphs to
+use one to four rows. If a tab has more rows than fit in the window, scroll with
+`↑`/`↓`, `k`/`j`, `Page Up`/`Page Down`, or the mouse wheel. Touchpad scrolling
+works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
+or `Ctrl-C` to quit.
 
 ### Screenshots
 

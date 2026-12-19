@@ -1,4 +1,4 @@
-//! Snapshot tests: chrome (title bar, tab bar), splash, and Overview.
+//! View snapshots and interactive resize/scroll regression tests.
 //!
 //! The fixture mirrors the M5 Max in `~/Downloads/screenshots/2.tab-overview.png`
 //! (two P-clusters paired + a single S-cluster, no separate E-clusters). All
@@ -6,10 +6,16 @@
 //! parity is guarded by `snapshot::tests::gauge_and_sparkline_colors` and the
 //! live smoke check.
 
+use std::time::Duration;
+
+use iocraft::prelude::*;
+use smol::stream::{Stream, StreamExt};
+
 use crate::backend::frame::{
-    ColorRole, CpuCluster, CpuFrame, CpuRow, FreqTable, GpuFrame, MemLine, MemSpan, MemoryFrame,
-    Meter, OverviewFrame, SocRows, SparkText, Thermals,
+    ColorRole, CpuCluster, CpuFrame, CpuRow, Frame, FreqTable, GpuFrame, MemLine, MemSpan,
+    MemoryFrame, Meter, OverviewFrame, RenderedHeader, SocRows, SparkText, Thermals,
 };
+use crate::ui::app_root::PumasApp;
 use crate::ui::components::tab_bar::tab_bar;
 use crate::ui::components::title_bar::title_bar;
 use crate::ui::snapshot::{assert_snapshot, render_to_text};
@@ -85,7 +91,7 @@ fn title_bar_snapshot() {
 #[test]
 fn tab_bar_overview_active_snapshot() {
     let theme = Theme::default();
-    let el = tab_bar(0, theme.accent, 120);
+    let el = tab_bar(0, theme.accent, 120, "");
     assert_snapshot("tab_bar_overview", &render_to_text(el, 120));
 }
 
@@ -99,7 +105,7 @@ fn splash_snapshot() {
 fn overview_snapshot() {
     let theme = Theme::default();
     let f = fixture();
-    let el = overview(&f, 120, theme);
+    let el = overview(&f, 120, 33, theme);
     assert_snapshot("overview", &render_to_text(el, 120));
 }
 
@@ -109,8 +115,162 @@ fn overview_snapshot() {
 fn overview_wide_snapshot() {
     let theme = Theme::default();
     let f = fixture();
-    let el = overview(&f, 160, theme);
+    let el = overview(&f, 160, 33, theme);
     assert_snapshot("overview_wide", &render_to_text(el, 160));
+}
+
+#[test]
+fn overview_compact_and_tall_keep_package_and_thermals_aligned() {
+    let mut f = fixture();
+    // Missing readings must not shrink a chart's reserved space.
+    f.package.spark.clear();
+    f.swap.spark.clear();
+    for (available_rows, expected_rows) in
+        [(20, 22), (26, 23), (27, 27), (33, 33), (38, 38), (60, 38)]
+    {
+        let output = render_to_text(overview(&f, 120, available_rows, Theme::default()), 120);
+        assert_eq!(output.lines().count(), expected_rows);
+        assert!(output.lines().any(|line| line.matches('└').count() == 2));
+    }
+}
+
+/// The mock terminal can emit an intermediate canvas before its layout is
+/// measured. Wait for the settled canvas, with a timeout on regressions.
+async fn body_matches(
+    frames: &mut (impl Stream<Item = Canvas> + Unpin),
+    natural: &str,
+    viewport: usize,
+    offset: usize,
+    hint: &str,
+) {
+    let expected: Vec<_> = natural.lines().skip(offset).take(viewport).collect();
+    let wait = async {
+        while let Some(canvas) = frames.next().await {
+            let rendered = canvas.to_string();
+            let lines: Vec<_> = rendered.lines().collect();
+            if lines.len() < 4 || lines.len() > viewport + 4 {
+                continue;
+            }
+            let matches_body = lines[4..]
+                .iter()
+                .take(expected.len())
+                .copied()
+                .eq(expected.iter().copied());
+            let mut last_words = lines[2].trim_end_matches('│').split_whitespace().rev();
+            let visible_arrow = (last_words.next() == Some("more"))
+                .then(|| last_words.next())
+                .flatten();
+            let matches_hint = hint.split_whitespace().next() == visible_arrow;
+            if matches_body && matches_hint {
+                assert!(lines[0].starts_with("Pumas fixture"));
+                assert!(lines[2].contains("Overview │ CPU │ GPU │ Memory │ SoC"));
+                assert!(lines[3].starts_with('└'));
+                return;
+            }
+        }
+        panic!("the mock UI exited before displaying offset {offset}, hint {hint:?}");
+    };
+    smol::future::race(wait, async {
+        smol::Timer::after(Duration::from_secs(3)).await;
+        panic!("expected a {viewport}-row viewport at offset {offset} with hint {hint:?}");
+    })
+    .await;
+}
+
+#[test]
+fn resize_and_scroll_tab_bodies() {
+    smol::block_on(async {
+        let theme = Theme::default();
+        let overview_frame = fixture();
+        let mut cpu_frame = cpu_fixture();
+        // Make one cluster panel taller than the viewport used below.
+        cpu_frame.clusters[0]
+            .cpus
+            .extend((20..32).map(|id| cpu_core(id, 0.0, "0 MHz", 0.0)));
+        let compact = render_to_text(overview(&overview_frame, 120, 20, theme), 120);
+        let at_reported_size = render_to_text(overview(&overview_frame, 120, 26, theme), 120);
+        // The last full row before the bottom border contains the RAM history.
+        assert!(
+            at_reported_size
+                .lines()
+                .rev()
+                .nth(1)
+                .is_some_and(|line| line.contains('█'))
+        );
+        let tall = render_to_text(overview(&overview_frame, 120, 38, theme), 120);
+        let cpu_body = render_to_text(cpu(&cpu_frame, 120, theme), 120);
+
+        let (tx, rx) = smol::channel::unbounded();
+        tx.try_send(Frame {
+            overview: overview_frame,
+            cpu: cpu_frame,
+            gpu: gpu_fixture(),
+            memory: memory_fixture(),
+        })
+        .unwrap();
+        let (events, event_rx) = smol::channel::unbounded();
+        let header = RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        };
+        let mut app = element!(PumasApp(rx: Some(rx), header: Some(header), theme));
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        let resize = |height| events.try_send(TerminalEvent::Resize(120, height)).unwrap();
+        let key = |code| {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap()
+        };
+        let wheel = |kind| {
+            events
+                .try_send(TerminalEvent::FullscreenMouse(FullscreenMouseEvent::new(
+                    kind, 10, 5,
+                )))
+                .unwrap()
+        };
+
+        // At #134's reproduction size the whole dashboard now fits.
+        resize(30);
+        body_matches(&mut frames, &at_reported_size, 26, 0, "").await;
+
+        // A shorter window still scrolls to the last chart and its border.
+        resize(24);
+        body_matches(&mut frames, &compact, 20, 0, "↓ more").await;
+        wheel(MouseEventKind::ScrollDown);
+        body_matches(&mut frames, &compact, 20, 2, "↑ more").await;
+        wheel(MouseEventKind::ScrollUp);
+        body_matches(&mut frames, &compact, 20, 0, "↓ more").await;
+        key(KeyCode::PageDown);
+        body_matches(&mut frames, &compact, 20, 2, "↑ more").await;
+
+        // Growing the viewport clears the old offset without another sample.
+        resize(42);
+        body_matches(&mut frames, &tall, 38, 0, "").await;
+        resize(14);
+        body_matches(&mut frames, &compact, 10, 0, "↓ more").await;
+        key(KeyCode::PageDown);
+        body_matches(&mut frames, &compact, 10, 9, "↑↓ more").await;
+
+        // Tabs keep separate offsets. Paging goes through a tall CPU panel,
+        // not just between panels, and can reach the last line of the table.
+        key(KeyCode::Right);
+        body_matches(&mut frames, &cpu_body, 10, 0, "↓ more").await;
+        key(KeyCode::PageDown);
+        body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
+        key(KeyCode::Left);
+        body_matches(&mut frames, &compact, 10, 9, "↑↓ more").await;
+        key(KeyCode::Right);
+        body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
+        for offset in [18, 27, 33] {
+            key(KeyCode::PageDown);
+            let hint = if offset == 33 {
+                "↑ more"
+            } else {
+                "↑↓ more"
+            };
+            body_matches(&mut frames, &cpu_body, 10, offset, hint).await;
+        }
+    });
 }
 
 // ─── CPU fixture (mirrors screenshots/3.tab-cpu.png) ─────────────────────────

@@ -7,8 +7,8 @@
 //! 4. Memory & SWAP — two halves.
 //!
 //! Only the four outer panels are bordered; the inner cells are NOT. Each
-//! cell is a plain `Text` title row, a single-row gauge bar, and a 3-row
-//! sparkline. All strings arrive pre-formatted in the [`Frame`]; all widths come
+//! cell has a title, a single-row gauge, and a one- to four-row sparkline.
+//! All strings arrive pre-formatted in the [`Frame`]; chart dimensions come
 //! from [`OverviewLayout`].
 //!
 //! [`Frame`]: crate::backend::frame::Frame
@@ -40,8 +40,25 @@ fn blank_row(height: u32) -> AnyElement<'static> {
     element! { View(height: height) }.into_any()
 }
 
-/// A single meter cell: title row + 1-row gauge + 3-row sparkline. The
-/// inner cells are unbordered; only the outer panel draws a border.
+/// Reserve chart rows even when no history has arrived.
+fn history(data: Vec<u64>, max: u64, height: usize, theme: Theme) -> AnyElement<'static> {
+    #[expect(clippy::cast_possible_truncation)]
+    let rows = height as u32;
+    element! {
+        View(height: rows) {
+            Sparkline(sparkline: Some(RenderedSparkline {
+                data,
+                max,
+                height,
+                fg: theme.history_fg,
+                bg: theme.history_bg,
+            }))
+        }
+    }
+    .into_any()
+}
+
+/// A single unbordered meter cell: title, gauge, and history.
 fn meter_cell(m: &Meter, width: usize, spark_height: usize, theme: Theme) -> AnyElement<'static> {
     #[expect(clippy::cast_possible_truncation)]
     let w = width as u32;
@@ -55,16 +72,7 @@ fn meter_cell(m: &Meter, width: usize, spark_height: usize, theme: Theme) -> Any
         }))
     }
     .into_any();
-    let spark = element! {
-        Sparkline(sparkline: Some(RenderedSparkline {
-            data: last_n(&m.spark, width),
-            max: m.spark_max,
-            height: spark_height,
-            fg: theme.history_fg,
-            bg: theme.history_bg,
-        }))
-    }
-    .into_any();
+    let spark = history(last_n(&m.spark, width), m.spark_max, spark_height, theme);
     // `Overflow::Hidden` clips an over-long title to the cell width, matching
     // the original text rendering, which truncates at the block boundary rather than
     // spilling into the neighbouring half.
@@ -98,7 +106,7 @@ fn pair_row(
 }
 
 /// Build the CPU Clusters panel body: E then P then S clusters, each kind paired
-/// two-up via `chunks(2)`, with a `CLUSTER_SPACING` blank row between blocks.
+/// two-up via `chunks(2)`, spaced when the height budget allows it.
 fn cluster_blocks(f: &OverviewFrame, lay: &OverviewLayout, theme: Theme) -> AnyElement<'static> {
     // Collect (left, optional right) per block, kept per-kind so an odd E count
     // never pairs with a P cluster.
@@ -121,8 +129,8 @@ fn cluster_blocks(f: &OverviewFrame, lay: &OverviewLayout, theme: Theme) -> AnyE
             None => meter_cell(left, lay.inner_width, lay.spark_height, theme),
         };
         rows.push(block);
-        if i != last {
-            rows.push(blank_row(1));
+        if i != last && lay.cluster_gap != 0 {
+            rows.push(blank_row(lay.cluster_gap));
         }
     }
 
@@ -134,18 +142,14 @@ fn cluster_blocks(f: &OverviewFrame, lay: &OverviewLayout, theme: Theme) -> AnyE
     .into_any()
 }
 
-/// Build the Package panel body: title text + 3-row sparkline (no overshoot).
+/// Build the Package panel body: title text and sparkline (no overshoot).
 fn package_body(pkg: &SparkText, lay: &OverviewLayout, theme: Theme) -> AnyElement<'static> {
-    let spark = element! {
-        Sparkline(sparkline: Some(RenderedSparkline {
-            data: last_n(&pkg.spark, lay.package_inner),
-            max: pkg.spark_max,
-            height: lay.spark_height,
-            fg: theme.history_fg,
-            bg: theme.history_bg,
-        }))
-    }
-    .into_any();
+    let spark = history(
+        last_n(&pkg.spark, lay.package_inner),
+        pkg.spark_max,
+        lay.spark_height,
+        theme,
+    );
     element! {
         View(flex_direction: FlexDirection::Column) {
             Text(content: pkg.title.clone(), wrap: TextWrap::NoWrap)
@@ -157,7 +161,7 @@ fn package_body(pkg: &SparkText, lay: &OverviewLayout, theme: Theme) -> AnyEleme
 
 /// Build the Thermals panel body: the `Pressure: {x}` line (accent when nominal,
 /// else Yellow), padded to the Package body height so the two panels align.
-fn thermals_body(t: &Thermals, theme: Theme) -> AnyElement<'static> {
+fn thermals_body(t: &Thermals, spark_height: usize, theme: Theme) -> AnyElement<'static> {
     let p_color = if t.is_nominal {
         theme.accent
     } else {
@@ -165,9 +169,10 @@ fn thermals_body(t: &Thermals, theme: Theme) -> AnyElement<'static> {
         // `Color::Yellow` is the bright index 11, which Solarized renders grey.
         Color::AnsiValue(3)
     };
-    let pads = vec![blank_row(1), blank_row(1), blank_row(1)];
+    #[expect(clippy::cast_possible_truncation)]
+    let padding = spark_height as u32;
     element! {
-        View(flex_direction: FlexDirection::Column) {
+        View(flex_direction: FlexDirection::Column, padding_bottom: padding) {
             MixedText(
                 wrap: TextWrap::NoWrap,
                 contents: vec![
@@ -175,16 +180,19 @@ fn thermals_body(t: &Thermals, theme: Theme) -> AnyElement<'static> {
                     MixedTextContent::new(t.pressure.clone()).color(p_color),
                 ],
             )
-            #(pads)
         }
     }
     .into_any()
 }
 
-/// Render the full Overview tab at `width` (and `height`, only the trailing
-/// spacer below the four panels depends on it).
-pub(crate) fn overview(f: &OverviewFrame, width: usize, theme: Theme) -> AnyElement<'static> {
-    let lay = OverviewLayout::for_frame(width, f);
+/// Render Overview at the given width and available body height.
+pub(crate) fn overview(
+    f: &OverviewFrame,
+    width: usize,
+    rows: usize,
+    theme: Theme,
+) -> AnyElement<'static> {
+    let lay = OverviewLayout::for_frame(width, rows, f);
 
     let cpu_panel = panel(
         &f.cpu_clusters_title,
@@ -210,7 +218,7 @@ pub(crate) fn overview(f: &OverviewFrame, width: usize, theme: Theme) -> AnyElem
         " Thermals ",
         lay.thermals_width,
         Color::Reset,
-        thermals_body(&f.thermals, theme),
+        thermals_body(&f.thermals, lay.spark_height, theme),
     );
     let pkg_thr_row = element! {
         View(flex_direction: FlexDirection::Row) {

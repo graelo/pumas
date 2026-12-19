@@ -8,6 +8,7 @@ pub(crate) mod app_root;
 pub(crate) mod components;
 pub(crate) mod layout;
 pub(crate) mod theme;
+mod viewport;
 pub(crate) mod views;
 
 #[cfg(test)]

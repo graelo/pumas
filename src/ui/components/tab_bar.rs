@@ -25,8 +25,13 @@ fn tab_label(title: &'static str, active: bool, accent: Color) -> AnyElement<'st
     }
 }
 
-/// Render the bordered tab bar at an explicit `width`, highlighting `active`.
-pub(crate) fn tab_bar(active: usize, accent: Color, width: usize) -> AnyElement<'static> {
+/// Render the selected tab and, if there is room, the body's scroll hint.
+pub(crate) fn tab_bar(
+    active: usize,
+    accent: Color,
+    width: usize,
+    hint: &str,
+) -> AnyElement<'static> {
     #[expect(clippy::cast_possible_truncation)]
     let w = width as u32;
 
@@ -40,14 +45,25 @@ pub(crate) fn tab_bar(active: usize, accent: Color, width: usize) -> AnyElement<
         segments.push(element! { Text(content: sep, wrap: TextWrap::NoWrap) }.into_any());
     }
 
+    let tabs_width = TAB_TITLES.iter().map(|title| title.len()).sum::<usize>() + 3 * last + 2;
+    // Leave the tab names alone in narrow terminals. Include both borders,
+    // a gap, and one cell of right padding when checking space for the hint.
+    let hint = (!hint.is_empty() && width >= tabs_width + hint.chars().count() + 4).then(|| {
+        element! {
+            View(padding_right: 1) {
+                Text(content: hint.to_string(), color: accent, wrap: TextWrap::NoWrap)
+            }
+        }
+    });
     element! {
         View(
             width: w,
             border_style: BorderStyle::Single,
             border_edges: Edges::all(),
         ) {
-            View(flex_direction: FlexDirection::Row) {
-                #(segments)
+            View(flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween) {
+                View(flex_direction: FlexDirection::Row) { #(segments) }
+                #(hint)
             }
         }
     }

@@ -3,9 +3,8 @@
 //! `PumasApp` owns the UI-side state (current [`Frame`], selected tab, exit
 //! flag), drains the backend channel in a single `use_future`, and handles the
 //! keyboard. While no frame has arrived it shows the splash; once frames flow it
-//! renders the title bar, the tab bar, and the selected tab's view
-//!. All five tabs (Overview, CPU, GPU, Memory,
-//! SoC) are wired to their real views.
+//! renders the title bar, the tab bar, and a scrollable viewport for the
+//! selected tab.
 
 use iocraft::prelude::*;
 use smol::channel::Receiver;
@@ -15,12 +14,13 @@ use crate::{
     ui::{
         components::{tab_bar::tab_bar, title_bar::title_bar},
         theme::Theme,
+        viewport::{NUM_TABS, TabScroll, scroll_event, viewport},
         views::{cpu::cpu, gpu::gpu, memory::memory, overview::overview, soc::soc, splash::splash},
     },
 };
 
-/// Number of tabs (Overview, CPU, GPU, Memory, SoC).
-const NUM_TABS: usize = 5;
+/// One title row plus the three rows of the bordered tab bar.
+const CHROME_ROWS: u16 = 4;
 
 #[derive(Default, Props)]
 pub(crate) struct PumasAppProps {
@@ -40,10 +40,12 @@ pub(crate) fn PumasApp(
     props: &mut PumasAppProps,
 ) -> impl Into<AnyElement<'static>> {
     let (width, height) = hooks.use_terminal_size();
+    let rows = height.saturating_sub(CHROME_ROWS);
     let theme = props.theme;
 
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
     let mut tab = hooks.use_state(|| 0usize);
+    let scroll = hooks.use_state(|| [TabScroll::default(); NUM_TABS]);
     let mut should_exit = hooks.use_state(|| false);
     let system = hooks.use_context_mut::<SystemContext>();
 
@@ -69,8 +71,9 @@ pub(crate) fn PumasApp(
         should_exit.set(true);
     });
 
-    // Keyboard: quit + tab navigation.
+    // Keyboard: quit + tab navigation. Keyboard and wheel can scroll the body.
     hooks.use_terminal_events(move |event| {
+        scroll_event(scroll, tab.get(), CHROME_ROWS, height, &event);
         if let TerminalEvent::Key(KeyEvent {
             code,
             kind,
@@ -120,19 +123,24 @@ pub(crate) fn PumasApp(
     };
 
     let active = tab.get();
-    let body: AnyElement<'static> = match active {
-        0 => overview(&frame.overview, w, theme),
-        1 => cpu(&frame.cpu, w, theme),
-        2 => gpu(&frame.gpu, w, theme),
-        3 => memory(&frame.memory, w, theme),
-        4 => soc(&soc_rows.read(), w, theme),
-        _ => overview(&frame.overview, w, theme),
+    let body = (rows > 0).then(|| {
+        let content = match active {
+            1 => cpu(&frame.cpu, w, theme),
+            2 => gpu(&frame.gpu, w, theme),
+            3 => memory(&frame.memory, w, theme),
+            4 => soc(&soc_rows.read(), w, theme),
+            _ => overview(&frame.overview, w, usize::from(rows), theme),
+        };
+        viewport(content, rows, active, scroll)
+    });
+    let hint = if rows > 0 {
+        scroll.get()[active].hint(rows)
+    } else {
+        ""
     };
-
     let chrome = vec![
         title_bar(program_name, machine_desc, theme.accent, w),
-        tab_bar(active, theme.accent, w),
-        body,
+        tab_bar(active, theme.accent, w, hint),
     ];
 
     element! {
@@ -142,6 +150,7 @@ pub(crate) fn PumasApp(
             height: u32::from(height),
         ) {
             #(chrome)
+            #(body)
         }
     }
     .into_any()
