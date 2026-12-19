@@ -295,6 +295,7 @@ fn push_cpu(history: &mut History, history_size: usize, cpu: &CpuMetrics) {
 /// no formatting.
 fn build_frame(metrics: &Metrics, soc: &SocInfo, history: &History) -> Frame {
     Frame {
+        thermals: build_thermals(metrics),
         overview: build_overview(metrics, soc, history),
         cpu: build_cpu(metrics, history),
         gpu: build_gpu(metrics, history),
@@ -304,8 +305,8 @@ fn build_frame(metrics: &Metrics, soc: &SocInfo, history: &History) -> Frame {
 
 fn build_overview(metrics: &Metrics, soc: &SocInfo, history: &History) -> OverviewFrame {
     let cpu_pow = history.get_or_default(&MetricKey::CpuPowerW);
-    let cpu_clusters_title = format!(
-        " CPU Clusters: {} (peak: {}) ",
+    let cpu_summary = format!(
+        "{} (peak: {})",
         units::watts2(metrics.consumption.cpu_w),
         units::watts2(cpu_pow.peak)
     );
@@ -364,19 +365,24 @@ fn build_overview(metrics: &Metrics, soc: &SocInfo, history: &History) -> Overvi
         spark_max: (SPARKLINE_MAX_OVERSHOOT * ane_act.max) as u64,
     };
 
+    let gpu_summary = format!(
+        "GPU {:.1}% · ANE {:.1}% · {}",
+        gpu.active_ratio * 100.0,
+        ane_ratio * 100.0,
+        units::watts2(metrics.consumption.gpu_w),
+    );
+
     // Package (no overshoot).
     let pkg = history.get_or_default(&MetricKey::PackagePowerW);
     let package = SparkText {
-        title: format!(
-            "CPU+GPU+ANE: {} (peak: {})",
+        summary: format!(
+            "{} (peak: {})",
             units::watts2(metrics.consumption.package_w),
             units::watts2(pkg.peak)
         ),
         spark: pkg.as_slice().to_vec(),
         spark_max: pkg.max as u64,
     };
-
-    let thermals = build_thermals(metrics);
 
     // Memory & swap.
     let mem = &metrics.memory;
@@ -411,15 +417,23 @@ fn build_overview(metrics: &Metrics, soc: &SocInfo, history: &History) -> Overvi
         spark_max: (SPARKLINE_MAX_OVERSHOOT * swap_sig.max) as u64,
     };
 
+    let memory_summary = format!(
+        "RAM {:.1}% · SWAP {:.1}% · {} RAM used",
+        ram_ratio * 100.0,
+        swap_ratio * 100.0,
+        units::bibytes1(mem.ram_used as f64),
+    );
+
     OverviewFrame {
-        cpu_clusters_title,
+        cpu_summary,
         e_meters,
         p_meters,
         s_meters,
+        gpu_summary,
         gpu: gpu_meter,
         ane: ane_meter,
         package,
-        thermals,
+        memory_summary,
         ram,
         swap,
     }
@@ -466,7 +480,7 @@ fn build_cpu(metrics: &Metrics, history: &History) -> CpuFrame {
 
 fn cpu_cluster(cluster: &ClusterMetrics, history: &History) -> CpuCluster {
     CpuCluster {
-        title: format!(" {}: ", cluster.name),
+        name: cluster.name.clone(),
         cpus: cluster.cpus.iter().map(|c| cpu_row(c, history)).collect(),
     }
 }
@@ -566,7 +580,6 @@ fn build_gpu(metrics: &Metrics, history: &History) -> GpuFrame {
             units::percent1(act.peak),
             units::watts2(pow.peak)
         ),
-        thermals: build_thermals(metrics),
         freq_table,
     }
 }
@@ -725,15 +738,12 @@ mod tests {
 
         let frame = build_frame(&metrics, &soc, &history);
 
-        // Border title for the CPU Clusters panel.
-        assert!(
-            frame
-                .overview
-                .cpu_clusters_title
-                .starts_with(" CPU Clusters: "),
-            "got: {:?}",
-            frame.overview.cpu_clusters_title
-        );
+        assert!(frame.overview.cpu_summary.starts_with(&format!(
+            "{} (peak: ",
+            units::watts2(metrics.consumption.cpu_w),
+        )));
+        assert!(frame.overview.gpu_summary.starts_with("GPU "));
+        assert!(frame.overview.memory_summary.starts_with("RAM "));
 
         // First E-cluster meter title is the formatted cluster line.
         let e0 = &frame.overview.e_meters[0];

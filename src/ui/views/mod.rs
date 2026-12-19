@@ -20,10 +20,7 @@ use iocraft::prelude::*;
 use crate::{
     backend::frame::FreqTable,
     ui::{
-        components::{
-            panel::panel,
-            sparkline::{RenderedSparkline, Sparkline},
-        },
+        components::sparkline::{RenderedSparkline, Sparkline},
         theme::Theme,
     },
 };
@@ -32,13 +29,32 @@ use crate::{
 /// CPU and GPU `Frequencies` tables).
 const FREQ_TABLE_LABEL_WIDTH: usize = 10;
 
-/// Inner rows of the `Frequencies` table block (`FREQUENCY_TABLE_HEIGHT`); the
-/// body is padded to this so the bordered block is always `2 + 5` tall.
-const FREQ_TABLE_INNER_ROWS: usize = 5;
+/// Paint the allocated chart area even when samples cover only part of it.
+fn history_area(
+    data: Vec<u64>,
+    max: u64,
+    width: usize,
+    height: usize,
+    theme: Theme,
+) -> AnyElement<'static> {
+    #[expect(clippy::cast_possible_truncation)]
+    let (w, h) = (width as u32, height as u32);
+    element! {
+        View(width: w, height: h, background_color: theme.history_bg) {
+            Sparkline(sparkline: Some(RenderedSparkline {
+                data,
+                max,
+                height,
+                fg: theme.history_fg,
+                bg: theme.history_bg,
+            }))
+        }
+    }
+    .into_any()
+}
 
-/// A single-row sparkline confined to its fixed `slot` column (8 data cells +
-/// the trailing gap), so the following gauge column-aligns regardless of data
-/// length.
+/// A single-row sparkline in a fixed-width slot: the last cell is an
+/// unpainted gap before the gauge.
 pub(crate) fn spark_slot(
     data: Vec<u64>,
     max: u64,
@@ -47,16 +63,9 @@ pub(crate) fn spark_slot(
 ) -> AnyElement<'static> {
     #[expect(clippy::cast_possible_truncation)]
     let w = slot as u32;
+    let chart = history_area(data, max, slot.saturating_sub(1), 1, theme);
     element! {
-        View(width: w) {
-            Sparkline(sparkline: Some(RenderedSparkline {
-                data,
-                max,
-                height: 1,
-                fg: theme.history_fg,
-                bg: theme.history_bg,
-            }))
-        }
+        View(width: w) { #(vec![chart]) }
     }
     .into_any()
 }
@@ -87,20 +96,15 @@ pub(crate) fn two_col_row(label: &str, value: &str, label_w: usize) -> AnyElemen
     .into_any()
 }
 
-/// Build the bordered `Frequencies` table panel (height `2 + 5`), shared by the
-/// CPU and GPU tabs.
-pub(crate) fn freq_table_panel(ft: &FreqTable, width: usize) -> AnyElement<'static> {
-    let mut rows: Vec<AnyElement<'static>> = ft
+/// The frequency table body shared by the CPU and GPU tabs.
+pub(crate) fn freq_table_body(ft: &FreqTable) -> AnyElement<'static> {
+    let rows: Vec<AnyElement<'static>> = ft
         .rows
         .iter()
         .map(|(l, r)| two_col_row(l, r, FREQ_TABLE_LABEL_WIDTH))
         .collect();
-    while rows.len() < FREQ_TABLE_INNER_ROWS {
-        rows.push(element! { View(height: 1u32) }.into_any());
-    }
-    let body = element! {
+    element! {
         View(flex_direction: FlexDirection::Column) { #(rows) }
     }
-    .into_any();
-    panel("Frequencies", width, Color::Reset, body)
+    .into_any()
 }

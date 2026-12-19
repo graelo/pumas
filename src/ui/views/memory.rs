@@ -1,10 +1,8 @@
 //! Memory tab.
 //!
-//! Two bordered text blocks inside a 1-cell margin inset: the Activity-Monitor-
-//! compatible `VM Statistics` block (height 18) and the `Sysinfo Statistics`
-//! block (height 8). Every line arrives pre-formatted and pre-colored as a
-//! [`MemLine`] of [`MemSpan`]s; the view only maps each span's [`ColorRole`] to
-//! a concrete theme color and pads each block to its fixed inner height.
+//! Two panels: Activity Monitor-compatible VM statistics and Sysinfo statistics.
+//! The lines are pre-formatted; this view maps their color roles and preserves
+//! the original table rows.
 //!
 //! [`MemSpan`]: crate::backend::frame::MemSpan
 
@@ -12,14 +10,8 @@ use iocraft::prelude::*;
 
 use crate::{
     backend::frame::{ColorRole, MemLine, MemoryFrame},
-    ui::{components::panel::panel, theme::Theme},
+    ui::{components::panel::DetailStack, panel_state::TabPanels, theme::Theme},
 };
-
-/// Inner rows of the `VM Statistics` block (`18 - 2` borders).
-const VM_INNER_ROWS: usize = 16;
-
-/// Inner rows of the `Sysinfo Statistics` block (`8 - 2` borders).
-const SYSINFO_INNER_ROWS: usize = 6;
 
 /// Map a [`ColorRole`] to its concrete theme color.
 fn role_color(role: ColorRole, theme: Theme) -> Color {
@@ -45,50 +37,37 @@ fn mem_line(line: &MemLine, theme: Theme) -> AnyElement<'static> {
     element! { MixedText(wrap: TextWrap::NoWrap, contents: contents) }.into_any()
 }
 
-/// Build one bordered, height-fixed text block.
-fn mem_block(
-    title: &str,
-    width: usize,
-    lines: &[MemLine],
-    inner_rows: usize,
-    theme: Theme,
-) -> AnyElement<'static> {
-    let mut rows: Vec<AnyElement<'static>> = lines.iter().map(|l| mem_line(l, theme)).collect();
-    while rows.len() < inner_rows {
-        rows.push(element! { View(height: 1u32) }.into_any());
-    }
-    let body = element! {
+fn mem_body(lines: &[MemLine], theme: Theme) -> AnyElement<'static> {
+    let rows: Vec<_> = lines.iter().map(|line| mem_line(line, theme)).collect();
+    element! {
         View(flex_direction: FlexDirection::Column) { #(rows) }
     }
-    .into_any();
-    panel(title, width, Color::Reset, body)
+    .into_any()
 }
 
-/// Render the full Memory tab at `width`.
-pub(crate) fn memory(f: &MemoryFrame, width: usize, theme: Theme) -> AnyElement<'static> {
-    // the original applies a 1-cell margin: a 1-col left/right inset and a 1-row top
-    // inset; the blocks therefore render at `width - 2`.
-    let inner = width.saturating_sub(2);
-    let vm = mem_block(
-        " VM Statistics (Activity Monitor compatible) ",
-        inner,
-        &f.vm_lines,
-        VM_INNER_ROWS,
-        theme,
+pub(crate) fn body_rows(f: &MemoryFrame) -> [(&'static str, usize); 2] {
+    [("vm", f.vm_lines.len()), ("sysinfo", f.sysinfo_lines.len())]
+}
+
+pub(crate) fn memory(
+    f: &MemoryFrame,
+    width: usize,
+    theme: Theme,
+    state: &TabPanels,
+    spaced: bool,
+) -> AnyElement<'static> {
+    let [vm, sysinfo] = body_rows(f);
+    let mut stack = DetailStack::new(state, width, theme);
+    stack.push(
+        vm,
+        "VM Statistics (Activity Monitor compatible)",
+        "",
+        || mem_body(&f.vm_lines, theme),
     );
-    let sysinfo = mem_block(
-        " Sysinfo Statistics ",
-        inner,
-        &f.sysinfo_lines,
-        SYSINFO_INNER_ROWS,
-        theme,
-    );
-    element! {
-        View(flex_direction: FlexDirection::Column, padding_top: 1, padding_left: 1, padding_right: 1) {
-            #(vec![vm, sysinfo])
-        }
-    }
-    .into_any()
+    stack.push(sysinfo, "Sysinfo Statistics", "", || {
+        mem_body(&f.sysinfo_lines, theme)
+    });
+    stack.finish(spaced)
 }
 
 #[cfg(test)]

@@ -30,7 +30,10 @@ si-scale = "0.3"
 
 # ui
 iocraft = "0.9"
+libc = "0.2"
 smol = "2"
+tempfile = "3"
+toml = "1"
 
 #
 num-traits = "0.2"

@@ -1,22 +1,23 @@
 //! GPU tab.
 //!
-//! A single bordered `GPU:` block (height 4) with two inner rows — top =
-//! activity | frequency, bottom = power | peak — then a `Thermals` block and the
-//! shared `Frequencies` table. Widths come from [`GpuLayout`]; strings arrive
+//! A GPU panel with two inner rows — top =
+//! activity | frequency, bottom = power | peak — then the shared `Frequencies`
+//! table. Widths come from [`GpuLayout`]; strings arrive
 //! pre-formatted in the [`GpuFrame`].
 
 use iocraft::prelude::*;
 
 use crate::{
-    backend::frame::{GpuFrame, Thermals},
+    backend::frame::GpuFrame,
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
-            panel::panel,
+            panel::DetailStack,
         },
         layout::GpuLayout,
+        panel_state::TabPanels,
         theme::Theme,
-        views::{freq_table_panel, spark_slot, text_col},
+        views::{freq_table_body, spark_slot, text_col},
     },
 };
 
@@ -94,48 +95,31 @@ fn bottom_row(f: &GpuFrame, lay: &GpuLayout, theme: Theme) -> AnyElement<'static
     .into_any()
 }
 
-/// Build the `Thermals` block body (`Pressure: {x}`, accent when nominal else
-/// Yellow).
-fn thermals_panel(t: &Thermals, width: usize, theme: Theme) -> AnyElement<'static> {
-    let p_color = if t.is_nominal {
-        theme.accent
-    } else {
-        // ANSI index 3 (the standard-index yellow); the crossterm-named
-        // `Color::Yellow` is the bright index 11, which Solarized renders grey.
-        Color::AnsiValue(3)
-    };
-    let body = element! {
-        MixedText(
-            wrap: TextWrap::NoWrap,
-            contents: vec![
-                MixedTextContent::new("Pressure: "),
-                MixedTextContent::new(t.pressure.clone()).color(p_color),
-            ],
-        )
-    }
-    .into_any();
-    panel(" Thermals ", width, Color::Reset, body)
+pub(crate) fn body_rows(f: &GpuFrame) -> [(&'static str, usize); 2] {
+    [("gpu", 2), ("frequencies", f.freq_table.rows.len())]
 }
 
-/// Render the full GPU tab at `width`.
-pub(crate) fn gpu(f: &GpuFrame, width: usize, theme: Theme) -> AnyElement<'static> {
+pub(crate) fn gpu(
+    f: &GpuFrame,
+    width: usize,
+    theme: Theme,
+    state: &TabPanels,
+    spaced: bool,
+) -> AnyElement<'static> {
     let lay = GpuLayout::new(width);
-    let gpu_body = element! {
-        View(flex_direction: FlexDirection::Column) {
-            #(vec![top_row(f, &lay, theme), bottom_row(f, &lay, theme)])
+    let summary = format!("{} · {}", f.act_label, f.power_value);
+    let mut stack = DetailStack::new(state, width, theme);
+    let [gpu_rows, freq_rows] = body_rows(f);
+    stack.push(gpu_rows, "GPU", &summary, || {
+        element! {
+            View(flex_direction: FlexDirection::Column) {
+                #(vec![top_row(f, &lay, theme), bottom_row(f, &lay, theme)])
+            }
         }
-    }
-    .into_any();
-    let gpu_block = panel("GPU: ", width, Color::Reset, gpu_body);
-
-    element! {
-        View(flex_direction: FlexDirection::Column) {
-            #(vec![
-                gpu_block,
-                thermals_panel(&f.thermals, width, theme),
-                freq_table_panel(&f.freq_table, width),
-            ])
-        }
-    }
-    .into_any()
+        .into_any()
+    });
+    stack.push(freq_rows, "Frequencies", "", || {
+        freq_table_body(&f.freq_table)
+    });
+    stack.finish(spaced)
 }

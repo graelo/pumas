@@ -39,8 +39,44 @@ to gather metrics.
 sudo pumas run
 ```
 
-Use the arrow keys to switch between tabs. Press `Esc`, `q`, `x`, or `Ctrl-C`
-to quit.
+Use `Tab`/`Shift-Tab` to switch tabs and `↑`/`↓` or `k`/`j` to focus a panel.
+Use `←` to fold it or `→` to expand it. Press `c` to switch between compact mode
+and one blank line between panels on all tabs.
+
+In Overview, press `z` to toggle history for the focused, expanded panel. Use
+`Shift+Z` to hide all Overview histories and restore your previous choices on
+the next press. Folded Overview panels still show a live summary. Overview
+graphs use one to four rows; inline histories on other tabs stay visible when
+their panels are expanded.
+
+The tab bar shows live thermal pressure when space allows. Press `?` for
+shortcuts, then any key to dismiss the overlay.
+
+Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Touchpad scrolling
+works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
+or `Ctrl-C` to quit.
+
+### Saving layout preferences
+
+Press `Ctrl+S` to save panel folding, individual Overview history choices, and
+compact/spaced layout. Pumas loads these preferences on the next interactive
+launch. It doesn't save the current tab, focus, scroll position, or the
+temporary `Shift+Z` override. The title bar reports whether the save succeeded.
+
+The settings file is `$XDG_CONFIG_HOME/pumas/config.toml` if `XDG_CONFIG_HOME`
+is absolute; otherwise it is `~/.config/pumas/config.toml`. When running with
+elevated privileges, Pumas uses the invoking user's home for the default and
+reads and writes as that user, not root. A setuid launch uses the real user
+ID; a sudo launch uses the user reported by sudo. If you have an exported,
+custom `XDG_CONFIG_HOME`, ask sudo to keep it (if your sudo policy permits it):
+
+```sh
+sudo --preserve-env=XDG_CONFIG_HOME pumas run
+```
+
+A missing file means defaults. If the file is invalid or from a newer settings
+version, Pumas uses defaults and won't replace it. Fix or move the file before
+retrying `Ctrl+S`. JSON export doesn't read or write these preferences.
 
 ### Screenshots
 

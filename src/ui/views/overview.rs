@@ -1,131 +1,95 @@
-//! Overview tab.
-//!
-//! Four outer bordered panels stacked vertically:
-//! 1. CPU Clusters — E then P then S clusters, paired two-up via `chunks(2)`;
-//! 2. GPU & ANE — two halves;
-//! 3. Package + Thermals — a 70/30 split row of two panels;
-//! 4. Memory & SWAP — two halves.
-//!
-//! Only the four outer panels are bordered; the inner cells are NOT. Each
-//! cell is a plain `Text` title row, a single-row gauge bar, and a 3-row
-//! sparkline. All strings arrive pre-formatted in the [`Frame`]; all widths come
-//! from [`OverviewLayout`].
-//!
-//! [`Frame`]: crate::backend::frame::Frame
+//! Borderless Overview sections: live summaries, detailed gauges, and history.
 
 use iocraft::prelude::*;
 
 use crate::{
-    backend::frame::{Meter, OverviewFrame, SparkText, Thermals},
+    backend::frame::{Meter, OverviewFrame},
     ui::{
         components::{
             gauge::{Gauge, RenderedGauge},
-            panel::panel,
-            sparkline::{RenderedSparkline, Sparkline},
+            panel::{Heading, panel, stack},
         },
         layout::{OverviewLayout, last_n},
+        overview_state::{OverviewPanel, OverviewUi, PanelMode},
         theme::Theme,
     },
 };
 
-/// An empty `View` spacer of the given width (the inter-cell gap).
-fn h_gap(width: usize) -> AnyElement<'static> {
-    #[expect(clippy::cast_possible_truncation)]
-    let w = width as u32;
-    element! { View(width: w) }.into_any()
+use super::history_area;
+
+/// Reserve and paint the chart area even when no history has arrived.
+fn history(
+    data: &[u64],
+    max: u64,
+    width: usize,
+    height: usize,
+    theme: Theme,
+) -> AnyElement<'static> {
+    history_area(last_n(data, width), max, width, height, theme)
 }
 
-/// An empty row spacer of the given height (inter-block `CLUSTER_SPACING`).
-fn blank_row(height: u32) -> AnyElement<'static> {
-    element! { View(height: height) }.into_any()
-}
-
-/// A single meter cell: title row + 1-row gauge + 3-row sparkline. The
-/// inner cells are unbordered; only the outer panel draws a border.
 fn meter_cell(m: &Meter, width: usize, spark_height: usize, theme: Theme) -> AnyElement<'static> {
     #[expect(clippy::cast_possible_truncation)]
     let w = width as u32;
-    let gauge = element! {
-        Gauge(gauge: Some(RenderedGauge {
-            ratio: m.ratio,
-            width,
-            height: 1,
-            fg: theme.gauge_fg,
-            bg: theme.gauge_bg,
-        }))
-    }
-    .into_any();
-    let spark = element! {
-        Sparkline(sparkline: Some(RenderedSparkline {
-            data: last_n(&m.spark, width),
-            max: m.spark_max,
-            height: spark_height,
-            fg: theme.history_fg,
-            bg: theme.history_bg,
-        }))
-    }
-    .into_any();
-    // `Overflow::Hidden` clips an over-long title to the cell width, matching
-    // the original text rendering, which truncates at the block boundary rather than
-    // spilling into the neighbouring half.
+    let spark =
+        (spark_height > 0).then(|| history(&m.spark, m.spark_max, width, spark_height, theme));
     element! {
         View(flex_direction: FlexDirection::Column, width: w, overflow: Overflow::Hidden) {
-            Text(content: m.title.clone(), wrap: TextWrap::NoWrap)
-            #(vec![gauge, spark])
+            View(height: 1u32) {
+                Text(content: m.title.clone(), wrap: TextWrap::NoWrap)
+            }
+            View(height: 1u32) {
+                Gauge(gauge: Some(RenderedGauge {
+                    ratio: m.ratio,
+                    width,
+                    height: 1,
+                    fg: theme.gauge_fg,
+                    bg: theme.gauge_bg,
+                }))
+            }
+            #(spark)
         }
     }
     .into_any()
 }
 
-/// A paired row: two half-width cells separated by the gap.
 fn pair_row(
     left: &Meter,
     right: &Meter,
     lay: &OverviewLayout,
+    spark_height: usize,
     theme: Theme,
 ) -> AnyElement<'static> {
-    let cells = vec![
-        meter_cell(left, lay.half_width, lay.spark_height, theme),
-        h_gap(lay.gap),
-        meter_cell(right, lay.half_width, lay.spark_height, theme),
-    ];
+    let left = meter_cell(left, lay.half_width, spark_height, theme);
+    let right = meter_cell(right, lay.half_width, spark_height, theme);
+    #[expect(clippy::cast_possible_truncation)]
+    let gap = lay.gap as u32;
     element! {
         View(flex_direction: FlexDirection::Row) {
-            #(cells)
+            #(vec![left])
+            View(width: gap)
+            #(vec![right])
         }
     }
     .into_any()
 }
 
-/// Build the CPU Clusters panel body: E then P then S clusters, each kind paired
-/// two-up via `chunks(2)`, with a `CLUSTER_SPACING` blank row between blocks.
-fn cluster_blocks(f: &OverviewFrame, lay: &OverviewLayout, theme: Theme) -> AnyElement<'static> {
-    // Collect (left, optional right) per block, kept per-kind so an odd E count
-    // never pairs with a P cluster.
-    let mut specs: Vec<(&Meter, Option<&Meter>)> = Vec::new();
-    for kind in [&f.e_meters, &f.p_meters, &f.s_meters] {
-        for chunk in kind.chunks(2) {
-            match chunk {
-                [a] => specs.push((a, None)),
-                [a, b] => specs.push((a, Some(b))),
-                _ => unreachable!("chunks(2) yields 1 or 2 elements"),
-            }
-        }
-    }
-
-    let last = specs.len().saturating_sub(1);
-    let mut rows: Vec<AnyElement<'static>> = Vec::new();
-    for (i, (left, right)) in specs.iter().enumerate() {
-        let block = match right {
-            Some(r) => pair_row(left, r, lay, theme),
-            None => meter_cell(left, lay.inner_width, lay.spark_height, theme),
-        };
-        rows.push(block);
-        if i != last {
-            rows.push(blank_row(1));
-        }
-    }
-
+/// Keep E/P/S pairing independent so an odd E count never pairs with a P.
+fn cluster_blocks(
+    f: &OverviewFrame,
+    lay: &OverviewLayout,
+    spark_height: usize,
+    theme: Theme,
+) -> AnyElement<'static> {
+    let rows: Vec<_> = [&f.e_meters, &f.p_meters, &f.s_meters]
+        .into_iter()
+        .flat_map(|group| group.chunks(2))
+        .map(|pair| match pair {
+            [a, b] => pair_row(a, b, lay, spark_height, theme),
+            [a] => meter_cell(a, lay.inner_width, spark_height, theme),
+            _ => unreachable!("chunks(2) yields one or two elements"),
+        })
+        .collect();
     element! {
         View(flex_direction: FlexDirection::Column) {
             #(rows)
@@ -134,102 +98,55 @@ fn cluster_blocks(f: &OverviewFrame, lay: &OverviewLayout, theme: Theme) -> AnyE
     .into_any()
 }
 
-/// Build the Package panel body: title text + 3-row sparkline (no overshoot).
-fn package_body(pkg: &SparkText, lay: &OverviewLayout, theme: Theme) -> AnyElement<'static> {
-    let spark = element! {
-        Sparkline(sparkline: Some(RenderedSparkline {
-            data: last_n(&pkg.spark, lay.package_inner),
-            max: pkg.spark_max,
-            height: lay.spark_height,
-            fg: theme.history_fg,
-            bg: theme.history_bg,
-        }))
-    }
-    .into_any();
-    element! {
-        View(flex_direction: FlexDirection::Column) {
-            Text(content: pkg.title.clone(), wrap: TextWrap::NoWrap)
-            #(vec![spark])
-        }
-    }
-    .into_any()
-}
-
-/// Build the Thermals panel body: the `Pressure: {x}` line (accent when nominal,
-/// else Yellow), padded to the Package body height so the two panels align.
-fn thermals_body(t: &Thermals, theme: Theme) -> AnyElement<'static> {
-    let p_color = if t.is_nominal {
-        theme.accent
-    } else {
-        // ANSI index 3 (the standard-index yellow); the crossterm-named
-        // `Color::Yellow` is the bright index 11, which Solarized renders grey.
-        Color::AnsiValue(3)
-    };
-    let pads = vec![blank_row(1), blank_row(1), blank_row(1)];
-    element! {
-        View(flex_direction: FlexDirection::Column) {
-            MixedText(
-                wrap: TextWrap::NoWrap,
-                contents: vec![
-                    MixedTextContent::new("Pressure: "),
-                    MixedTextContent::new(t.pressure.clone()).color(p_color),
-                ],
-            )
-            #(pads)
-        }
-    }
-    .into_any()
-}
-
-/// Render the full Overview tab at `width` (and `height`, only the trailing
-/// spacer below the four panels depends on it).
-pub(crate) fn overview(f: &OverviewFrame, width: usize, theme: Theme) -> AnyElement<'static> {
-    let lay = OverviewLayout::for_frame(width, f);
-
-    let cpu_panel = panel(
-        &f.cpu_clusters_title,
-        lay.width,
-        Color::Reset,
-        cluster_blocks(f, &lay, theme),
-    );
-
-    let gpu_panel = panel(
-        " GPU & ANE ",
-        lay.width,
-        Color::Reset,
-        pair_row(&f.gpu, &f.ane, &lay, theme),
-    );
-
-    let pkg_panel = panel(
-        " Package ",
-        lay.package_width,
-        Color::Reset,
-        package_body(&f.package, &lay, theme),
-    );
-    let thr_panel = panel(
-        " Thermals ",
-        lay.thermals_width,
-        Color::Reset,
-        thermals_body(&f.thermals, theme),
-    );
-    let pkg_thr_row = element! {
-        View(flex_direction: FlexDirection::Row) {
-            #(vec![pkg_panel, thr_panel])
-        }
-    }
-    .into_any();
-
-    let mem_panel = panel(
-        " Memory & SWAP ",
-        lay.width,
-        Color::Reset,
-        pair_row(&f.ram, &f.swap, &lay, theme),
-    );
-
-    element! {
-        View(flex_direction: FlexDirection::Column) {
-            #(vec![cpu_panel, gpu_panel, pkg_thr_row, mem_panel])
-        }
-    }
-    .into_any()
+pub(crate) fn overview(
+    f: &OverviewFrame,
+    lay: &OverviewLayout,
+    ui: OverviewUi,
+    spaced: bool,
+    theme: Theme,
+) -> AnyElement<'static> {
+    let sections = OverviewPanel::ALL.map(|section| {
+        let mode = ui.mode(section);
+        let spark_height = mode.history_rows(lay.spark_height);
+        let (title, summary) = match section {
+            OverviewPanel::Cpu => ("CPU Clusters", &f.cpu_summary),
+            OverviewPanel::GpuAne => ("GPU & ANE", &f.gpu_summary),
+            OverviewPanel::Package => ("Package", &f.package.summary),
+            OverviewPanel::MemorySwap => ("Memory & SWAP", &f.memory_summary),
+        };
+        let heading = Heading {
+            title,
+            summary,
+            mode,
+            focused: ui.focus == section,
+        };
+        let body = if mode == PanelMode::Folded {
+            None
+        } else {
+            match section {
+                OverviewPanel::Cpu => Some(cluster_blocks(f, lay, spark_height, theme)),
+                OverviewPanel::GpuAne => Some(pair_row(&f.gpu, &f.ane, lay, spark_height, theme)),
+                OverviewPanel::Package => (spark_height > 0).then(|| {
+                    history(
+                        &f.package.spark,
+                        f.package.spark_max,
+                        lay.inner_width,
+                        spark_height,
+                        theme,
+                    )
+                }),
+                OverviewPanel::MemorySwap => {
+                    Some(pair_row(&f.ram, &f.swap, lay, spark_height, theme))
+                }
+            }
+        };
+        panel(
+            heading,
+            body,
+            lay.width,
+            lay.panel_height(section, mode),
+            theme,
+        )
+    });
+    stack(Vec::from(sections), spaced)
 }
