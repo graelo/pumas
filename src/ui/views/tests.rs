@@ -18,7 +18,7 @@ use crate::backend::frame::{
 use crate::ui::app_root::PumasApp;
 use crate::ui::components::tab_bar::tab_bar;
 use crate::ui::components::title_bar::title_bar;
-use crate::ui::layout::OverviewLayout;
+use crate::ui::layout::{BODY_INSET, OverviewLayout};
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::panel_state::TabPanels;
 use crate::ui::settings::StartupSettings;
@@ -29,6 +29,7 @@ use crate::ui::views::gpu::gpu;
 use crate::ui::views::memory::memory;
 use crate::ui::views::overview::overview;
 use crate::ui::views::soc::soc;
+use crate::ui::views::spark_slot;
 use crate::ui::views::splash::splash;
 
 /// Deterministic ascending sparkline data (length `n`, ceiling `max`).
@@ -208,6 +209,67 @@ fn overview_reserves_history_rows_without_blank_cluster_gaps() {
                 .unwrap()
                 .starts_with("  S-Cluster:")
         );
+    }
+}
+
+#[test]
+fn overview_paints_full_history_background_with_empty_or_partial_data() {
+    let theme = Theme::default();
+    let mut f = fixture();
+    f.gpu.spark = vec![1];
+    f.gpu.spark_max = 1;
+    f.ane.spark.clear();
+    f.package.spark.clear();
+    let layout = OverviewLayout::for_frame(120, 40, &f);
+    let ui = OverviewUi::default();
+    let canvas = overview(&f, &layout, ui, false, theme).render(Some(layout.width));
+    let sections = layout.sections(ui, false);
+    let gpu_top = sections[OverviewPanel::GpuAne.index()].start + 3;
+    let left = BODY_INSET as usize;
+    let gap = left + layout.half_width;
+    let right = gap + layout.gap;
+    for y in gpu_top..gpu_top + layout.spark_height {
+        for x in (left..gap).chain(right..right + layout.half_width) {
+            let cell = canvas.cell(x, y).unwrap();
+            assert_eq!(
+                cell.background_color,
+                Some(theme.history_bg),
+                "cell ({x}, {y})"
+            );
+            assert_eq!(
+                cell.text().unwrap_or(" "),
+                if x == left { "█" } else { " " }
+            );
+        }
+        for x in gap..right {
+            assert_eq!(canvas.cell(x, y).unwrap().background_color, None);
+        }
+    }
+    for y in sections[OverviewPanel::Package.index()].clone().skip(1) {
+        for x in left..layout.width {
+            assert_eq!(
+                canvas.cell(x, y).unwrap().background_color,
+                Some(theme.history_bg)
+            );
+        }
+    }
+}
+
+#[test]
+fn inline_history_paints_the_slot_without_its_trailing_gap() {
+    let theme = Theme::default();
+    for data in [vec![], vec![1]] {
+        let has_value = !data.is_empty();
+        let canvas = spark_slot(data, 1, 9, theme).render(Some(9));
+        for x in 0..8 {
+            let cell = canvas.cell(x, 0).unwrap();
+            assert_eq!(cell.background_color, Some(theme.history_bg));
+            assert_eq!(
+                cell.text().unwrap_or(" "),
+                if x == 0 && has_value { "█" } else { " " }
+            );
+        }
+        assert_eq!(canvas.cell(8, 0).unwrap().background_color, None);
     }
 }
 

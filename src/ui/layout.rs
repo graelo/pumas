@@ -140,8 +140,8 @@ const FREQ_LABEL_WIDTH: usize = 6;
 const FREQ_VALUE_WIDTH: usize = 10;
 
 /// Sparkline history slot: 8 data cells + 1 trailing space.
-/// The sparkline emits exactly 8 cells; the `+1` is one trailing space before
-/// the gauge so the gauge column-aligns with the original.
+/// The chart spans 8 cells even before those samples arrive. The final space
+/// is an unpainted gap before the gauge.
 const HISTORY_SLOT: usize = 9;
 
 /// Geometry of one CPU core row.

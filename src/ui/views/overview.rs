@@ -8,7 +8,6 @@ use crate::{
         components::{
             gauge::{Gauge, RenderedGauge},
             panel::{Heading, panel, stack},
-            sparkline::{RenderedSparkline, Sparkline},
         },
         layout::{OverviewLayout, last_n},
         overview_state::{OverviewPanel, OverviewUi, PanelMode},
@@ -16,7 +15,9 @@ use crate::{
     },
 };
 
-/// Reserve the chart rows even when no history has arrived.
+use super::history_area;
+
+/// Reserve and paint the chart area even when no history has arrived.
 fn history(
     data: &[u64],
     max: u64,
@@ -24,20 +25,7 @@ fn history(
     height: usize,
     theme: Theme,
 ) -> AnyElement<'static> {
-    #[expect(clippy::cast_possible_truncation)]
-    let rows = height as u32;
-    element! {
-        View(height: rows) {
-            Sparkline(sparkline: Some(RenderedSparkline {
-                data: last_n(data, width),
-                max,
-                height,
-                fg: theme.history_fg,
-                bg: theme.history_bg,
-            }))
-        }
-    }
-    .into_any()
+    history_area(last_n(data, width), max, width, height, theme)
 }
 
 fn meter_cell(m: &Meter, width: usize, spark_height: usize, theme: Theme) -> AnyElement<'static> {
