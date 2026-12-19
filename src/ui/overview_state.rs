@@ -1,7 +1,11 @@
-//! Session-only focus and disclosure state for Overview.
+//! Focus and disclosure state for Overview.
 
-/// The actionable Overview sections in reading order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+use serde::{Deserialize, Serialize};
+
+/// The actionable Overview sections in reading order. Their serialized names
+/// are settings IDs, independent of display labels and section positions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub(crate) enum OverviewPanel {
     #[default]
     Cpu,
@@ -58,6 +62,18 @@ impl OverviewUi {
         } else {
             PanelMode::History
         }
+    }
+
+    pub(super) fn restore_panel(&mut self, panel: OverviewPanel, folded: bool, hide_history: bool) {
+        self.panels[panel.index()] = Disclosure {
+            folded,
+            hide_history,
+        };
+    }
+
+    pub(super) fn panel_choices(self, panel: OverviewPanel) -> (bool, bool) {
+        let disclosure = self.panels[panel.index()];
+        (disclosure.folded, disclosure.hide_history)
     }
 
     pub(crate) fn set_folded(&mut self, folded: bool) {

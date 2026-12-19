@@ -95,8 +95,8 @@ fn bottom_row(f: &GpuFrame, lay: &GpuLayout, theme: Theme) -> AnyElement<'static
     .into_any()
 }
 
-pub(crate) fn body_rows(f: &GpuFrame) -> [usize; 2] {
-    [2, f.freq_table.rows.len()]
+pub(crate) fn body_rows(f: &GpuFrame) -> [(&'static str, usize); 2] {
+    [("gpu", 2), ("frequencies", f.freq_table.rows.len())]
 }
 
 pub(crate) fn gpu(
@@ -110,7 +110,7 @@ pub(crate) fn gpu(
     let summary = format!("{} · {}", f.act_label, f.power_value);
     let mut stack = DetailStack::new(state, width, theme);
     let [gpu_rows, freq_rows] = body_rows(f);
-    stack.push("GPU", &summary, gpu_rows, || {
+    stack.push(gpu_rows, "GPU", &summary, || {
         element! {
             View(flex_direction: FlexDirection::Column) {
                 #(vec![top_row(f, &lay, theme), bottom_row(f, &lay, theme)])
@@ -118,7 +118,7 @@ pub(crate) fn gpu(
         }
         .into_any()
     });
-    stack.push("Frequencies", "", freq_rows, || {
+    stack.push(freq_rows, "Frequencies", "", || {
         freq_table_body(&f.freq_table)
     });
     stack.finish(spaced)

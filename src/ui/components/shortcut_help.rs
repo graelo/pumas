@@ -10,6 +10,7 @@ const SHORTCUTS: &[&str] = &[
     "c                   Toggle compact / spaced layout",
     "z                   Toggle focused Overview history",
     "Shift+Z             Hide / restore all Overview histories",
+    "Ctrl+S              Save panel and spacing preferences",
     "Esc / q / x / Ctrl-C Quit",
 ];
 

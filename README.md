@@ -56,6 +56,28 @@ Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Touchpad scrolling
 works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
 or `Ctrl-C` to quit.
 
+### Saving layout preferences
+
+Press `Ctrl+S` to save panel folding, individual Overview history choices, and
+compact/spaced layout. Pumas loads these preferences on the next interactive
+launch. It doesn't save the current tab, focus, scroll position, or the
+temporary `Shift+Z` override. The title bar reports whether the save succeeded.
+
+The settings file is `$XDG_CONFIG_HOME/pumas/config.toml` if `XDG_CONFIG_HOME`
+is absolute; otherwise it is `~/.config/pumas/config.toml`. When running with
+elevated privileges, Pumas uses the invoking user's home for the default and
+reads and writes as that user, not root. A setuid launch uses the real user
+ID; a sudo launch uses the user reported by sudo. If you have an exported,
+custom `XDG_CONFIG_HOME`, ask sudo to keep it (if your sudo policy permits it):
+
+```sh
+sudo --preserve-env=XDG_CONFIG_HOME pumas run
+```
+
+A missing file means defaults. If the file is invalid or from a newer settings
+version, Pumas uses defaults and won't replace it. Fix or move the file before
+retrying `Ctrl+S`. JSON export doesn't read or write these preferences.
+
 ### Screenshots
 
 Overview Tab: global metrics for utilization and power consumption.

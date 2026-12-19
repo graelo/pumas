@@ -17,6 +17,10 @@ use crate::{
 /// SoC table label column width (20 columns).
 const SOC_LABEL_WIDTH: usize = 20;
 
+pub(crate) fn body_rows(rows: &SocRows) -> [(&'static str, usize); 1] {
+    [("soc", rows.rows.len())]
+}
+
 pub(crate) fn soc(
     rows: &SocRows,
     width: usize,
@@ -25,7 +29,8 @@ pub(crate) fn soc(
     spaced: bool,
 ) -> AnyElement<'static> {
     let mut stack = DetailStack::new(state, width, theme);
-    stack.push("SoC Information", "", rows.rows.len(), || {
+    let [panel] = body_rows(rows);
+    stack.push(panel, "SoC Information", "", || {
         let body: Vec<_> = rows
             .rows
             .iter()

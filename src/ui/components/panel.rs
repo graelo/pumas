@@ -110,13 +110,13 @@ impl<'a> DetailStack<'a> {
 
     pub(crate) fn push(
         &mut self,
+        (id, rows): (&str, usize),
         title: &str,
         summary: &str,
-        rows: usize,
         body: impl FnOnce() -> AnyElement<'static>,
     ) {
         let index = self.panels.len();
-        let folded = self.state.is_folded(index);
+        let folded = self.state.is_folded(id);
         let heading = Heading {
             title,
             summary,

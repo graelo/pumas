@@ -21,6 +21,7 @@ use crate::ui::components::title_bar::title_bar;
 use crate::ui::layout::OverviewLayout;
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::panel_state::TabPanels;
+use crate::ui::settings::StartupSettings;
 use crate::ui::snapshot::{assert_flat_snapshot, assert_snapshot, render_to_text};
 use crate::ui::theme::Theme;
 use crate::ui::views::cpu::cpu;
@@ -92,6 +93,7 @@ fn title_bar_snapshot() {
         " Apple M5 Max (cores: 12E+6P+40GPU) ".to_string(),
         theme.accent,
         120,
+        "",
     );
     assert_flat_snapshot("title_bar", &render_to_text(el, 120));
 }
@@ -500,6 +502,7 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
         assert!(help.contains("Fold / expand the focused panel"));
         assert!(help.contains("Toggle compact / spaced layout"));
         assert!(help.contains("Shift+Z             Hide / restore all Overview histories"));
+        assert!(help.contains("Ctrl+S              Save panel and spacing preferences"));
         assert!(!help.contains("Toggle panel folding"));
         // Tab closes the overlay, but does not change tabs until pressed again.
         key(KeyCode::Tab);
@@ -597,7 +600,7 @@ fn detail_tabs_share_folding_and_global_spacing() {
         key(KeyCode::Char('j'));
         key(KeyCode::Left);
         cpu_state.focus = 1;
-        cpu_state.set_folded(true);
+        cpu_state.set_folded("P1-Cluster", true);
         let folded = cpu_at(&cpu_state, true);
         assert!(folded.contains("▸ P1-Cluster"));
         assert!(
@@ -638,7 +641,7 @@ fn detail_tabs_share_folding_and_global_spacing() {
         )
         .await;
         key(KeyCode::Left);
-        other.set_folded(true);
+        other.set_folded("soc", true);
         body_matches(
             &mut frames,
             &render_to_text(soc(&soc_rows, 120, theme, &other, false), 120),
@@ -652,8 +655,120 @@ fn detail_tabs_share_folding_and_global_spacing() {
         key(KeyCode::Tab);
         body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
         key(KeyCode::Right); // CPU remembers which panel was focused before switching tabs.
-        cpu_state.set_folded(false);
+        cpu_state.set_folded("P1-Cluster", false);
         body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
+    });
+}
+
+#[test]
+fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
+    smol::block_on(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("pumas/config.toml");
+        let frame = Frame {
+            thermals: thermals_fixture(),
+            overview: fixture(),
+            cpu: cpu_fixture(),
+            gpu: gpu_fixture(),
+            memory: memory_fixture(),
+        };
+        let theme = Theme::default();
+        let header = RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        };
+        let rows = 40;
+        let make_app = |rx| element!(PumasApp(rx: Some(rx), header: Some(header.clone()), settings: Some(StartupSettings::at_path(path.clone())), theme));
+        let mut save_key = KeyEvent::new(KeyEventKind::Press, KeyCode::Char('s'));
+        save_key.modifiers = KeyModifiers::CONTROL;
+        let save = TerminalEvent::Key(save_key);
+        let (tx, rx) = smol::channel::unbounded();
+        tx.try_send(frame.clone()).unwrap();
+        let mut app = make_app(rx);
+        let (events, event_rx) = smol::channel::unbounded();
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        let key = |code| {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap()
+        };
+        events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
+        wait_for_text(&mut frames, "▾ CPU Clusters").await;
+        key(KeyCode::Char('z'));
+        key(KeyCode::Left);
+        key(KeyCode::Char('Z'));
+        key(KeyCode::Char('c'));
+        key(KeyCode::Tab);
+        key(KeyCode::Down);
+        key(KeyCode::Left);
+        wait_for_text(&mut frames, "▸ P1-Cluster").await;
+        assert!(!path.exists(), "settings save only on explicit request");
+        events.try_send(save.clone()).unwrap();
+        wait_for_text(&mut frames, "Settings saved").await;
+        let prefs = StartupSettings::at_path(path.clone()).preferences;
+        assert!(prefs.spaced);
+        assert_eq!(prefs.overview_folded, [OverviewPanel::Cpu].into());
+        assert_eq!(prefs.overview_history_off, [OverviewPanel::Cpu].into());
+        assert_eq!(prefs.cpu_folded, ["P1-Cluster".into()].into());
+        let original = std::fs::read_to_string(&path).unwrap();
+        assert!(original.starts_with("version = 1\n"));
+        assert!(!original.contains("focus") && !original.contains("hide_all"));
+
+        // A failed save does not cancel the user's changes or erase their file.
+        std::fs::write(&path, "version = 2\n").unwrap();
+        key(KeyCode::Char('c'));
+        events.try_send(save).unwrap();
+        let failure = wait_for_text(&mut frames, "Save failed: unsupported settings version").await;
+        assert!(failure.contains("▸ P1-Cluster"));
+        let lines: Vec<_> = failure.lines().collect();
+        let end = lines
+            .iter()
+            .position(|line| line.starts_with("▸ P1-Cluster"))
+            .unwrap();
+        assert!(
+            !lines[end - 1].trim().is_empty(),
+            "compact mode still applies"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "version = 2\n");
+        drop(frames);
+        std::fs::write(&path, original).unwrap();
+
+        let (tx, rx) = smol::channel::unbounded();
+        tx.try_send(frame.clone()).unwrap();
+        let mut app = make_app(rx);
+        let (events, event_rx) = smol::channel::unbounded();
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
+        let mut overview_ui = OverviewUi::default();
+        overview_ui.toggle_history();
+        overview_ui.set_folded(true);
+        let layout = OverviewLayout::for_frame(120, rows, &frame.overview);
+        let restored = render_to_text(
+            overview(&frame.overview, &layout, overview_ui, true, theme),
+            120,
+        );
+        body_matches(&mut frames, &restored, rows, 0, "").await;
+        events
+            .try_send(TerminalEvent::Key(KeyEvent::new(
+                KeyEventKind::Press,
+                KeyCode::Tab,
+            )))
+            .unwrap();
+        let mut detail = TabPanels::default();
+        detail.set_folded("P1-Cluster", true);
+        let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
+        body_matches(&mut frames, &restored, rows, 0, "").await;
+        // Focus defaults to P0, not the previously focused P1. Folding it
+        // therefore leaves both panels folded.
+        events
+            .try_send(TerminalEvent::Key(KeyEvent::new(
+                KeyEventKind::Press,
+                KeyCode::Left,
+            )))
+            .unwrap();
+        detail.set_folded("P0-Cluster", true);
+        let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
+        body_matches(&mut frames, &restored, rows, 0, "").await;
     });
 }
 
@@ -682,11 +797,11 @@ fn cpu_core(id: u16, act: f64, freq_mhz: &str, freq_pct: f64) -> CpuRow {
 
 fn cpu_fixture() -> CpuFrame {
     let p0 = CpuCluster {
-        title: " P0-Cluster: ".to_string(),
+        name: "P0-Cluster".to_string(),
         cpus: (0..6).map(|id| cpu_core(id, 0.0, "0 MHz", 0.0)).collect(),
     };
     let p1 = CpuCluster {
-        title: " P1-Cluster: ".to_string(),
+        name: "P1-Cluster".to_string(),
         cpus: vec![
             cpu_core(6, 15.4, "1447 MHz", 3.0),
             cpu_core(7, 7.8, "1404 MHz", 2.0),
@@ -697,7 +812,7 @@ fn cpu_fixture() -> CpuFrame {
         ],
     };
     let s = CpuCluster {
-        title: " S-Cluster: ".to_string(),
+        name: "S-Cluster".to_string(),
         cpus: vec![
             cpu_core(12, 1.9, "2138 MHz", 25.0),
             cpu_core(13, 1.9, "2271 MHz", 29.0),

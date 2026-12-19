@@ -103,11 +103,11 @@ pub(crate) struct CpuRow {
     pub freq_spark_max: u64,
 }
 
-/// A bordered CPU cluster block on the CPU tab.
+/// A CPU cluster block on the CPU tab.
 #[derive(Clone)]
 pub(crate) struct CpuCluster {
-    /// Block border title, `" {name}: "`.
-    pub title: String,
+    /// Cluster name reported by powermetrics, e.g. `P1-Cluster`.
+    pub name: String,
     /// One row per CPU core in the cluster.
     pub cpus: Vec<CpuRow>,
 }

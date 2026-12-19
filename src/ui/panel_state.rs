@@ -1,38 +1,31 @@
-//! Session-local folding for detail tabs and shared panel navigation geometry.
+//! Folding and focus for detail tabs and shared panel navigation geometry.
 
-use std::ops::Range;
+use std::{collections::BTreeSet, ops::Range};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TabPanels {
     pub(crate) focus: usize,
-    folded: Vec<bool>,
+    pub(super) folded: BTreeSet<String>,
 }
 
 impl TabPanels {
-    pub(crate) fn is_folded(&self, panel: usize) -> bool {
-        self.folded.get(panel).copied().unwrap_or(false)
+    pub(crate) fn is_folded(&self, id: &str) -> bool {
+        self.folded.contains(id)
     }
 
-    pub(crate) fn set_folded(&mut self, folded: bool) {
-        if folded && self.focus >= self.folded.len() {
-            self.folded.resize(self.focus + 1, false);
-        }
-        if let Some(value) = self.folded.get_mut(self.focus) {
-            *value = folded;
+    pub(crate) fn set_folded(&mut self, id: &str, folded: bool) {
+        if folded {
+            self.folded.insert(id.to_owned());
+        } else {
+            self.folded.remove(id);
         }
     }
 
-    pub(crate) fn sections(
-        &self,
-        body_rows: impl IntoIterator<Item = usize>,
-        spaced: bool,
-    ) -> Vec<Range<usize>> {
+    pub(crate) fn sections(&self, panels: &[(&str, usize)], spaced: bool) -> Vec<Range<usize>> {
         section_ranges(
-            body_rows.into_iter().enumerate().map(
-                |(i, rows)| {
-                    if self.is_folded(i) { 1 } else { rows + 1 }
-                },
-            ),
+            panels
+                .iter()
+                .map(|(id, rows)| if self.is_folded(id) { 1 } else { rows + 1 }),
             spaced,
         )
     }

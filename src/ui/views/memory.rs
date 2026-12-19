@@ -45,8 +45,8 @@ fn mem_body(lines: &[MemLine], theme: Theme) -> AnyElement<'static> {
     .into_any()
 }
 
-pub(crate) fn body_rows(f: &MemoryFrame) -> [usize; 2] {
-    [f.vm_lines.len(), f.sysinfo_lines.len()]
+pub(crate) fn body_rows(f: &MemoryFrame) -> [(&'static str, usize); 2] {
+    [("vm", f.vm_lines.len()), ("sysinfo", f.sysinfo_lines.len())]
 }
 
 pub(crate) fn memory(
@@ -59,12 +59,12 @@ pub(crate) fn memory(
     let [vm, sysinfo] = body_rows(f);
     let mut stack = DetailStack::new(state, width, theme);
     stack.push(
+        vm,
         "VM Statistics (Activity Monitor compatible)",
         "",
-        vm,
         || mem_body(&f.vm_lines, theme),
     );
-    stack.push("Sysinfo Statistics", "", sysinfo, || {
+    stack.push(sysinfo, "Sysinfo Statistics", "", || {
         mem_body(&f.sysinfo_lines, theme)
     });
     stack.finish(spaced)

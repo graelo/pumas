@@ -97,11 +97,17 @@ fn cluster_body(c: &CpuCluster, lay: &CpuRowLayout, theme: Theme) -> AnyElement<
     .into_any()
 }
 
-pub(crate) fn body_rows(f: &CpuFrame) -> impl Iterator<Item = usize> + '_ {
+const FREQUENCIES: &str = "frequencies";
+
+fn cluster_rows(c: &CpuCluster) -> (&str, usize) {
+    (&c.name, c.cpus.len())
+}
+
+pub(crate) fn body_rows(f: &CpuFrame) -> impl Iterator<Item = (&str, usize)> + '_ {
     f.clusters
         .iter()
-        .map(|c| c.cpus.len())
-        .chain(std::iter::once(f.freq_table.rows.len()))
+        .map(cluster_rows)
+        .chain(std::iter::once((FREQUENCIES, f.freq_table.rows.len())))
 }
 
 pub(crate) fn cpu(
@@ -116,12 +122,15 @@ pub(crate) fn cpu(
     for c in &f.clusters {
         let n = c.cpus.len();
         let summary = format!("{n} {}", if n == 1 { "core" } else { "cores" });
-        stack.push(c.title.trim().trim_end_matches(':'), &summary, n, || {
+        stack.push(cluster_rows(c), &c.name, &summary, || {
             cluster_body(c, &lay, theme)
         });
     }
-    stack.push("Frequencies", "", f.freq_table.rows.len(), || {
-        freq_table_body(&f.freq_table)
-    });
+    stack.push(
+        (FREQUENCIES, f.freq_table.rows.len()),
+        "Frequencies",
+        "",
+        || freq_table_body(&f.freq_table),
+    );
     stack.finish(spaced)
 }

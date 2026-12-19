@@ -22,6 +22,7 @@ use crate::{
         layout::OverviewLayout,
         overview_state::{OverviewPanel, OverviewUi},
         panel_state::{TabPanels, focus_step},
+        settings::{Preferences, StartupSettings},
         theme::Theme,
         viewport::{NUM_TABS, ScrollState, TabScroll, reveal_section, scroll_event, viewport},
         views::{
@@ -29,7 +30,7 @@ use crate::{
             gpu::{self, gpu},
             memory::{self, memory},
             overview::overview,
-            soc::soc,
+            soc::{self, soc},
             splash::splash,
         },
     },
@@ -46,11 +47,56 @@ struct PanelUi {
 }
 
 impl PanelUi {
+    fn from_preferences(prefs: Preferences) -> Self {
+        let mut overview = OverviewUi::default();
+        for panel in OverviewPanel::ALL {
+            overview.restore_panel(
+                panel,
+                prefs.overview_folded.contains(&panel),
+                prefs.overview_history_off.contains(&panel),
+            );
+        }
+        let details = [
+            prefs.cpu_folded,
+            prefs.gpu_folded,
+            prefs.memory_folded,
+            prefs.soc_folded,
+        ]
+        .map(|folded| TabPanels { folded, focus: 0 });
+        Self {
+            overview,
+            details,
+            spaced: prefs.spaced,
+        }
+    }
+
+    fn preferences(&self) -> Preferences {
+        let [cpu, gpu, memory, soc] = &self.details;
+        let mut prefs = Preferences {
+            spaced: self.spaced,
+            cpu_folded: cpu.folded.clone(),
+            gpu_folded: gpu.folded.clone(),
+            memory_folded: memory.folded.clone(),
+            soc_folded: soc.folded.clone(),
+            ..Preferences::default()
+        };
+        for panel in OverviewPanel::ALL {
+            let (folded, hide_history) = self.overview.panel_choices(panel);
+            if folded {
+                prefs.overview_folded.insert(panel);
+            }
+            if hide_history {
+                prefs.overview_history_off.insert(panel);
+            }
+        }
+        prefs
+    }
+
     fn sections(
         &self,
         tab: usize,
         frame: &Frame,
-        soc: &SocRows,
+        details: &[(&str, usize)],
         width: u16,
         rows: u16,
     ) -> Vec<Range<usize>> {
@@ -59,13 +105,7 @@ impl PanelUi {
                 OverviewLayout::for_frame(usize::from(width), usize::from(rows), &frame.overview);
             return layout.sections(self.overview, self.spaced);
         }
-        let state = &self.details[tab - 1];
-        match tab {
-            1 => state.sections(cpu::body_rows(&frame.cpu), self.spaced),
-            2 => state.sections(gpu::body_rows(&frame.gpu), self.spaced),
-            3 => state.sections(memory::body_rows(&frame.memory), self.spaced),
-            _ => state.sections([soc.rows.len()], self.spaced),
-        }
+        self.details[tab - 1].sections(details, self.spaced)
     }
 
     fn focus(&self, tab: usize) -> usize {
@@ -84,12 +124,23 @@ impl PanelUi {
         }
     }
 
-    fn set_folded(&mut self, tab: usize, folded: bool) {
+    fn set_folded(&mut self, tab: usize, details: &[(&str, usize)], folded: bool) {
         if tab == OVERVIEW_TAB {
             self.overview.set_folded(folded);
         } else {
-            self.details[tab - 1].set_folded(folded);
+            let state = &mut self.details[tab - 1];
+            state.set_folded(details[state.focus].0, folded);
         }
+    }
+}
+
+fn detail_panels<'a>(tab: usize, frame: &'a Frame, soc: &SocRows) -> Vec<(&'a str, usize)> {
+    match tab {
+        OVERVIEW_TAB => Vec::new(),
+        1 => cpu::body_rows(&frame.cpu).collect(),
+        2 => Vec::from(gpu::body_rows(&frame.gpu)),
+        3 => Vec::from(memory::body_rows(&frame.memory)),
+        _ => Vec::from(soc::body_rows(soc)),
     }
 }
 
@@ -140,7 +191,8 @@ fn panel_key(
         _ => return,
     };
     let mut next = ui.read().clone();
-    let sections = next.sections(tab, frame, soc, width, rows);
+    let details = detail_panels(tab, frame, soc);
+    let sections = next.sections(tab, frame, &details, width, rows);
     let current = next.focus(tab).min(sections.len() - 1);
     let in_view = scroll.get()[tab].visible_rows(rows);
     let heading_visible = in_view.contains(&sections[current].start);
@@ -153,8 +205,8 @@ fn panel_key(
     } else if heading_visible {
         next.set_focus(tab, current);
         match code {
-            KeyCode::Left => next.set_folded(tab, true),
-            KeyCode::Right => next.set_folded(tab, false),
+            KeyCode::Left => next.set_folded(tab, &details, true),
+            KeyCode::Right => next.set_folded(tab, &details, false),
             KeyCode::Char('z') => next.overview.toggle_history(),
             _ => {}
         }
@@ -173,6 +225,8 @@ pub(crate) struct PumasAppProps {
     pub header: Option<RenderedHeader>,
     /// Session-static SoC-tab rows (built once, taken into state on first render).
     pub soc_rows: Option<SocRows>,
+    /// Loaded settings and their storage, for interactive sessions.
+    pub settings: Option<StartupSettings>,
     /// Resolved theme colors.
     pub theme: Theme,
 }
@@ -189,7 +243,45 @@ pub(crate) fn PumasApp(
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
     let mut tab = hooks.use_state(|| OVERVIEW_TAB);
     let scroll = hooks.use_state(|| [TabScroll::default(); NUM_TABS]);
-    let panel_ui = hooks.use_state(PanelUi::default);
+    let startup = props.settings.take();
+    let panel_ui = hooks.use_state(|| {
+        startup.as_ref().map_or_else(PanelUi::default, |settings| {
+            PanelUi::from_preferences(settings.preferences.clone())
+        })
+    });
+    let mut notice = hooks.use_state(|| {
+        startup
+            .as_ref()
+            .map_or_else(String::new, |settings| settings.notice.clone())
+    });
+    let mut saving = hooks.use_state(|| false);
+    let save_queue = hooks.use_state(|| {
+        let (tx, rx) = smol::channel::bounded::<Preferences>(1);
+        (tx, Box::new(rx))
+    });
+    let (save_tx, save_rx) = save_queue.read().clone();
+    hooks.use_future(async move {
+        let file = startup.map_or_else(
+            || Err("settings unavailable".into()),
+            |settings| settings.file,
+        );
+        while let Ok(prefs) = save_rx.recv().await {
+            let result = match &file {
+                Ok(file) => {
+                    let file = file.clone();
+                    smol::unblock(move || file.save(prefs))
+                        .await
+                        .map_err(|error| error.to_string())
+                }
+                Err(error) => Err(error.clone()),
+            };
+            notice.set(match result {
+                Ok(()) => "Settings saved".into(),
+                Err(error) => format!("Save failed: {error}"),
+            });
+            saving.set(false);
+        }
+    });
     let mut help_open = hooks.use_state(|| false);
     let mut should_exit = hooks.use_state(|| false);
     let system = hooks.use_context_mut::<SystemContext>();
@@ -229,6 +321,24 @@ pub(crate) fn PumasApp(
                 help_open.set(false);
             }
             return;
+        }
+        if let TerminalEvent::Key(KeyEvent {
+            code,
+            kind: KeyEventKind::Press,
+            modifiers,
+            ..
+        }) = &event
+        {
+            if *code == KeyCode::Char('s') && *modifiers == KeyModifiers::CONTROL {
+                if !saving.get() && save_tx.try_send(panel_ui.read().preferences()).is_ok() {
+                    saving.set(true);
+                    notice.set("Saving settings…".into());
+                }
+                return;
+            }
+            if !saving.get() && !notice.read().is_empty() {
+                notice.set(String::new());
+            }
         }
         if matches!(
             event,
@@ -330,7 +440,7 @@ pub(crate) fn PumasApp(
     });
     let hint = if rows > 0 { tab_scroll.hint(rows) } else { "" };
     let chrome = vec![
-        title_bar(program_name, machine_desc, theme.accent, w),
+        title_bar(program_name, machine_desc, theme.accent, w, &notice.read()),
         tab_bar(active, theme, w, hint, &frame.thermals),
     ];
 

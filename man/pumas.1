@@ -122,6 +122,39 @@ Press
 .BR x , or
 .B Ctrl-C
  to quit.
+.SH UI PREFERENCES
+Press
+.B Ctrl+S
+to save panel folding, individual Overview history choices, and
+compact/spaced layout for the next interactive launch.
+The title bar reports the result.
+The current tab, focus, scroll position, and temporary Shift+Z override
+are not saved.
+JSON export does not use this file.
+.PP
+If
+.B XDG_CONFIG_HOME
+is absolute, Pumas uses
+.IR $XDG_CONFIG_HOME/pumas/config.toml ;
+otherwise it uses
+.IR ~/.config/pumas/config.toml .
+When running with elevated privileges, the fallback refers to the invoking
+user's home and the file is read and written as that user.
+A setuid launch uses the real user ID; a sudo launch uses the user reported
+by sudo.
+To keep an exported custom XDG_CONFIG_HOME through sudo, if permitted by
+your sudo policy, run:
+.PP
+.RS
+.nf
+sudo --preserve-env=XDG_CONFIG_HOME pumas run
+.fi
+.RE
+.PP
+If the preferences are missing, malformed, or from a newer version,
+Pumas uses defaults.
+It will not overwrite malformed or newer settings; fix or move the file
+before retrying Ctrl+S.
 .SH EXIT STATUS
 .TP
 .B 0

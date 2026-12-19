@@ -16,7 +16,13 @@ pub(crate) fn title_bar(
     machine_desc: String,
     accent: Color,
     width: usize,
+    notice: &str,
 ) -> AnyElement<'static> {
+    let title = if notice.is_empty() {
+        format!("{program_name}  help: ?")
+    } else {
+        format!("{program_name}  {notice}  help: ?")
+    };
     #[expect(clippy::cast_possible_truncation)]
     let w = width as u32;
     element! {
@@ -29,7 +35,7 @@ pub(crate) fn title_bar(
             flex_shrink: 0.0,
         ) {
             View(flex_shrink: 0.0) {
-                Text(content: format!("{program_name}  help: ?"), wrap: TextWrap::NoWrap)
+                Text(content: title, wrap: TextWrap::NoWrap)
             }
             Text(content: machine_desc, color: accent, wrap: TextWrap::NoWrap)
         }

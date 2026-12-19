@@ -480,7 +480,7 @@ fn build_cpu(metrics: &Metrics, history: &History) -> CpuFrame {
 
 fn cpu_cluster(cluster: &ClusterMetrics, history: &History) -> CpuCluster {
     CpuCluster {
-        title: format!(" {}: ", cluster.name),
+        name: cluster.name.clone(),
         cpus: cluster.cpus.iter().map(|c| cpu_row(c, history)).collect(),
     }
 }
