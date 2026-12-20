@@ -34,6 +34,7 @@ clap_complete = "4.2.0"
 
 iocraft = "0.9"
 libc = "0.2"
+num-traits = "0.2"
 pumas-collector = { path = "crates/pumas-collector", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 si-scale = "0.3"

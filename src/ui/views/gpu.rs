@@ -7,7 +7,7 @@
 
 use iocraft::prelude::*;
 
-use pumas_collector::frame::GpuFrame;
+use crate::ui::telemetry::frame::GpuFrame;
 
 use crate::ui::{
     components::{

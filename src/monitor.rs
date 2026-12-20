@@ -11,41 +11,38 @@ use std::{
 };
 
 use iocraft::prelude::*;
-use pumas_collector::{Collector, CollectorConfig};
+use pumas_collector::{Collector, CollectorConfig, SampleMode};
 use smol::channel::{self, Receiver, Sender};
 
 use crate::{
     Result,
     config::RunConfig,
-    error::Error as CrateError,
-    ui::{app_root::PumasApp, session, settings::StartupSettings, theme::Theme},
+    ui::{app_root::PumasApp, settings::StartupSettings, telemetry, theme::Theme},
 };
 
 /// Launch the monitor.
 ///
-/// In UI mode, build the frame channel, spawn the collector thread, and run the
-/// fullscreen `PumasApp`. In JSON mode, run the exporter loop directly.
+/// In UI mode, start the collector thread and read full JSONL samples through
+/// a bounded channel. In JSONL mode, write directly to stdout.
 pub fn run(args: RunConfig) -> Result<()> {
     let collector = Collector::discover(CollectorConfig {
         sample_rate_ms: args.sample_rate_ms,
-        history_size: args.history_size,
     })?;
 
     let result = if args.json {
-        collector.stream_json(|line| {
-            println!("{line}");
-            ControlFlow::Continue(())
-        })
+        let mode = if args.include_vm_stat {
+            SampleMode::Full
+        } else {
+            SampleMode::Legacy
+        };
+        collector.write_jsonl(mode, io::stdout().lock())
     } else {
         run_ui(collector, args)
     };
 
     if let Err(err) = result {
         eprintln!("{err}");
-        if let CrateError::PowermetricsNonZeroExit(status, msg) = &err
-            && status.code() == Some(1)
-            && msg.contains("superuser")
-        {
+        if err.requires_superuser() {
             eprintln!(
                 "macOS requires superuser privileges to access power metrics.\n\n    sudo pumas run\n"
             );
@@ -62,13 +59,11 @@ fn run_ui(collector: Collector, args: RunConfig) -> Result<()> {
     install_panic_hook();
 
     let theme = Theme::from(&args.colors());
-    let header = session::render_header(collector.machine());
-    let soc_rows = session::render_soc_rows(collector.machine());
     let settings = StartupSettings::load();
 
     with_collector(
         move |tx| {
-            collector.stream_frames(|frame| match tx.send_blocking(frame) {
+            collector.stream_jsonl(SampleMode::Full, |line| match tx.send_blocking(line) {
                 Ok(()) => ControlFlow::Continue(()),
                 Err(_) => ControlFlow::Break(()),
             })
@@ -77,9 +72,7 @@ fn run_ui(collector: Collector, args: RunConfig) -> Result<()> {
             smol::block_on(
                 element! {
                     PumasApp(
-                        rx: Some(rx),
-                        header: Some(header),
-                        soc_rows: Some(soc_rows),
+                        samples: Some(telemetry::from_jsonl(rx, args.history_size)),
                         settings: Some(settings),
                         theme: theme,
                     )
@@ -129,9 +122,10 @@ mod tests {
     use std::{sync::mpsc, time::Duration};
 
     use super::*;
+    use crate::error::Error as CrateError;
 
     #[test]
-    fn closing_the_ui_releases_a_full_frame_channel() {
+    fn closing_the_ui_releases_a_full_sample_channel() {
         for display_fails in [false, true] {
             let (full_tx, full_rx) = mpsc::channel();
             let (closed_tx, closed_rx) = mpsc::channel();

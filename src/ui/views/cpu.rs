@@ -15,7 +15,7 @@
 
 use iocraft::prelude::*;
 
-use pumas_collector::frame::{CpuCluster, CpuFrame, CpuRow};
+use crate::ui::telemetry::frame::{CpuCluster, CpuFrame, CpuRow};
 
 use crate::ui::{
     components::{

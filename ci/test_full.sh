@@ -53,14 +53,16 @@ done
 cargo build --locked --workspace --features="${FEATURES[*]}"
 cargo nextest run --locked --workspace $NEXTEST_PROFILE --features="${FEATURES[*]}"
 
-# CLI smoke test (release binary, target-aware path)
-cargo build --locked --release
+# CLI smoke tests (release binaries, target-aware path)
+cargo build --locked --workspace --release
 
-BIN="target/${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}release/pumas"
-case "${OSTYPE:-}" in
-  msys*|cygwin*) BIN="${BIN}.exe" ;;
-esac
-"${BIN}" --help
+BIN_DIR="target/${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}release"
+for binary in pumas pumas-collector; do
+  case "${OSTYPE:-}" in
+    msys*|cygwin*) binary="${binary}.exe" ;;
+  esac
+  "${BIN_DIR}/${binary}" --help
+done
 
 # doc tests (not supported by nextest)
 cargo test --locked --workspace --doc

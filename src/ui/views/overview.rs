@@ -2,7 +2,7 @@
 
 use iocraft::prelude::*;
 
-use pumas_collector::frame::{Meter, OverviewFrame};
+use crate::ui::telemetry::frame::{Meter, OverviewFrame};
 
 use crate::ui::{
     components::{

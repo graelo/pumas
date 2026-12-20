@@ -8,15 +8,17 @@ use smol::{
     stream::{Stream, StreamExt},
 };
 
-use pumas_collector::frame::{Frame, Thermals};
-
 use crate::ui::app_root::PumasApp;
 use crate::ui::layout::OverviewLayout;
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::panel_state::TabPanels;
-use crate::ui::session::RenderedHeader;
+use crate::ui::session::{RenderedHeader, Session};
 use crate::ui::settings::StartupSettings;
 use crate::ui::snapshot::render_to_text;
+use crate::ui::telemetry::{
+    self, DisplaySample, DisplayStream,
+    frame::{Frame, Thermals},
+};
 use crate::ui::theme::Theme;
 use crate::ui::views::{cpu::cpu, gpu::gpu, memory::memory, overview::overview, soc::soc};
 
@@ -61,18 +63,38 @@ fn dashboard(
     settings: Option<StartupSettings>,
 ) -> (DashboardInput, AnyElement<'static>, MockTerminalConfig) {
     let (frames, rx) = smol::channel::unbounded();
+    frames.try_send(frame).unwrap();
+    let mut session = Some(Session {
+        header: RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        },
+        soc_rows: soc_fixture(),
+    });
+    let samples = Box::pin(rx.map(move |frame| {
+        Ok(DisplaySample {
+            frame,
+            session: session.take(),
+        })
+    }));
+    let (events, app, terminal) = mock_dashboard(samples, settings);
+    (DashboardInput { frames, events }, app, terminal)
+}
+
+fn mock_dashboard(
+    samples: DisplayStream,
+    settings: Option<StartupSettings>,
+) -> (
+    Sender<TerminalEvent>,
+    AnyElement<'static>,
+    MockTerminalConfig,
+) {
     let (events, event_rx) = smol::channel::unbounded();
-    let input = DashboardInput { frames, events };
-    input.sample(frame);
-    let header = RenderedHeader {
-        program_name: "Pumas fixture".into(),
-        ..Default::default()
-    };
     let app = element! {
-        PumasApp(rx: Some(rx), header: Some(header), soc_rows: Some(soc_fixture()), settings, theme: Theme::default())
+        PumasApp(samples: Some(samples), settings, theme: Theme::default())
     }
     .into_any();
-    (input, app, MockTerminalConfig::with_events(event_rx))
+    (events, app, MockTerminalConfig::with_events(event_rx))
 }
 
 /// The mock terminal can emit an intermediate canvas before its layout is
@@ -114,6 +136,36 @@ async fn body_matches(
         panic!("expected a {viewport}-row viewport at offset {offset} with hint {hint:?}");
     })
     .await;
+}
+
+#[test]
+fn full_jsonl_drives_the_live_dashboard() {
+    smol::block_on(async {
+        let (tx, rx) = smol::channel::unbounded();
+        let sample = pumas_collector::Sample::from_jsonl(include_str!(
+            "../../../../schema/sample-output-full.json"
+        ))
+        .unwrap();
+        tx.try_send(sample.to_jsonl()).unwrap();
+
+        let (events, mut app, terminal) = mock_dashboard(telemetry::from_jsonl(rx, 128), None);
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
+        let overview = wait_for_text(&mut frames, "3.75 W (peak: 3.75 W)").await;
+        assert!(overview.lines().next().unwrap().contains("Apple M1"));
+
+        for _ in 0..3 {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(
+                    KeyEventKind::Press,
+                    KeyCode::Right,
+                )))
+                .unwrap();
+        }
+        let memory = wait_for_text(&mut frames, "Physical Memory Total:").await;
+        assert!(memory.contains("5.50 GB"));
+        drop(tx);
+    });
 }
 
 #[test]

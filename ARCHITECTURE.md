@@ -1,90 +1,82 @@
 # Architecture
 
 Pumas is a power-usage monitor for Apple Silicon Macs. It uses macOS
-`powermetrics` (which requires root), merges in `sysinfo` and `vm_stat` data,
-and renders a terminal UI built with
-[`iocraft`](https://crates.io/crates/iocraft).
+`powermetrics` (which requires root), `sysinfo`, and `vm_stat` to gather live
+metrics. The terminal UI uses [`iocraft`](https://crates.io/crates/iocraft).
 
 ## Workspace
 
-- **`pumas`** (root package) contains the `pumas` binary, its CLI and library
-  entry points, and the terminal UI. It owns terminal input, layout,
-  navigation, preferences, and the lifetime of the collector thread.
-- **`pumas-collector`** (`crates/pumas-collector/`) discovers the machine,
-  collects and merges macOS samples, and builds snapshots and signal history.
-  It is blocking and does not depend on the terminal, CLI, or async runtime.
+- **`pumas-collector`** (`crates/pumas-collector/`) contains the blocking
+  collector library and a standalone JSONL binary. It discovers the machine,
+  merges measurements, and emits one record per sample. It has no dependency
+  on the app, terminal UI, or async runtime.
+- **`pumas`** (root package) contains the `pumas` binary and its CLI, library
+  entry points, and TUI. It owns the terminal, runtime, thread and channel
+  lifetimes, and all display state, including history and peaks.
 
-Other Rust frontends can use `pumas-collector` directly without depending on
-`pumas`. Discover machine metadata once with `Collector::discover` and
-`Collector::machine`, then call `Collector::stream_frames` on a blocking worker.
-The frontend can deliver snapshots through its own channel or event loop.
-
-The workspace shares a lockfile and target directory. The binary remains
-`target/release/pumas` for local builds. For the first crates.io release from
-this workspace, publish `pumas-collector` before `pumas`: the local path
-resolves workspace builds, and the version is used for `cargo install pumas`.
+The workspace shares a lockfile and target directory. Publish
+`pumas-collector` before `pumas`: the local path resolves workspace builds,
+while the versioned registry dependency lets users `cargo install pumas`.
+The two binaries can be installed independently.
 
 ## Data flow
 
-The UI receives full snapshots from the collector without driving its sampling:
+The library uses the same sampling loop and JSONL encoder for every consumer:
 
 ```text
-CLI → monitor::run → Collector::discover → session-static SoC metadata
-                     │
-                     ├─ JSON → Collector::stream_json → stdout
-                     │
-                     └─ UI → spawn blocking collector thread
-                             Collector::stream_frames
-                                       │ owned Frame per sample
-                                       ▼
-                             bounded smol channel (4)
-                                       │ recv().await
-                                       ▼
-                             iocraft PumasApp on smol
+Collector::discover → Collector::stream_jsonl → one owned JSONL line per sample
+                                                │
+                     ┌──────────────────────────┼───────────────────────────┐
+                     ▼                          ▼                           ▼
+             pumas-collector            pumas run --json           pumas TUI worker
+               full → stdout           legacy/full → stdout         full → channel (4)
+                                                                             │
+                                                                             ▼
+                                                                decode and update history
+                                                                             │
+                                                                             ▼
+                                                                  render on smol/iocraft
 ```
 
-1. `src/monitor.rs` passes only the sampling interval and history size to the
-   collector. It uses the discovered SoC metadata to render the title bar and
-   SoC tab once in `src/ui/session.rs`; those strings are not sent per frame.
-2. The collector thread owns `powermetrics`, the `sysinfo` merge, `vm_stat`,
-   and signal history. The collector invokes a synchronous callback for each
-   owned `Frame`. The app adapts the callback to a bounded `smol::channel`;
-   the collector itself does not know about the channel.
-3. The frontend receives frames on its async runtime. A new frame or a UI
-   state change drives repaint; there is no free-running animation loop.
-4. On UI exit the app closes the channel before joining the thread, even if
-   the terminal returned an error. When a frame cannot be sent, the callback
-   asks the collector to stop and reap `powermetrics`. If sampling fails first,
-   the sender drops, the UI exits, and the app can report the collector error.
+- The collector owns `powermetrics` and keeps only the state needed to measure
+  correctly, such as the `sysinfo` state used for CPU utilization. It reuses
+  one `vm_stat` reading per sample for RAM usage and optional detail.
+- `pumas run --json` (alias `--jsonl`) forwards legacy records to stdout.
+  `--include-vm-stat` opts into the same full records used by the standalone
+  binary and the TUI. No UI starts in either stdout mode, and diagnostics go
+  to stderr.
+- In TUI mode the app runs the blocking collector on its own OS thread. The
+  bounded channel transfers the full JSONL, not a render model. The TUI
+  decodes it and updates history and session peaks from each sample before
+  scheduling a repaint. It formats labels and scales charts locally; any
+  `Frame` is private to the UI. The title and SoC rows come from the first
+  valid sample. Input and samples drive repaint; there is no animation loop.
+- On UI exit the app closes the channel before joining the thread, even if
+  the terminal returned an error. When delivery stops, the collector reaps
+  `powermetrics`. If sampling fails first, the sender drops, the UI exits,
+  and the app can report the collector error.
 
-### The `Frame` contract
+## JSONL contract
 
-`pumas_collector::frame::Frame` is the snapshot crossing the channel. It
-carries thermal pressure and prepared content for Overview, CPU, GPU, and
-Memory: labels, gauge ratios, and history samples with their scale ceilings.
-The snapshot is prepared for display rather than a raw telemetry feed, but
-it contains no terminal geometry or concrete colors. The UI chooses what to
-render, fits text and history to the viewport, and maps color roles to the
-active theme. It does not collect samples or retain signal history.
+Each line is a compact UTF-8 JSON object with `{soc, metrics}`. The `soc`
+object repeats machine metadata so each record can stand alone. Full records
+may also include `vm_stat` with numeric page counts, omitted when unavailable.
+Neither mode carries tab names, display labels, history, or peaks. See the
+[legacy schema](schema/schema.json) and [full schema](schema/schema-full.json).
+
+Other frontends can run `pumas-collector` and read its stdout, or depend on
+`pumas-collector` as a Rust library and call `Collector::stream_jsonl` on a
+blocking worker. They choose how to store or display the records and how to
+connect the callback to their own event loop. Pumas does not spawn the
+standalone binary to drive its TUI.
 
 ## Key modules
 
 - **`crates/pumas-collector/src/backend/`** — blocking sampling and merging,
-  prepared frame types and builders, signal history, and JSON serialization.
+  JSONL stream and writer. **`src/sample.rs`** in that crate defines the codec.
 - **`crates/pumas-collector/src/modules/`** — `powermetrics` plist parsing,
-  `sysinfo` CPU and memory data, SoC discovery from `sysctl` and
-  `system_profiler`, and memory accounting from `vm_stat`.
-- **`src/bin/pumas.rs` and `src/config.rs`** — CLI parsing and completion
-  generation.
-- **`src/monitor.rs`** — session startup, UI/JSON dispatch, and thread and
-  channel ownership.
-- **`src/ui/`** — iocraft app, tab views and widgets, layout, focus, scrolling,
-  and settings. The collector never reads the settings file.
-
-## JSON mode
-
-`run --json` calls `Collector::stream_json` directly on the calling thread.
-It uses the same sampling and merge loop and prints one JSON line per sample,
-without starting the UI, building display frames, or running the UI-only
-`vm_stat` collection. A golden test in `pumas-collector` guards the export
-format; the root package keeps the terminal rendering snapshots.
+  `sysinfo`, SoC discovery from `sysctl` and `system_profiler`, and `vm_stat`.
+- **`src/bin/pumas.rs` and `src/config.rs`** — CLI parsing and completions.
+- **`src/monitor.rs`** — UI/JSONL dispatch, thread, and channel ownership.
+- **`src/ui/telemetry/`** — JSONL decoding, history, peaks, and render models.
+- **`src/ui/`** — iocraft app, tab views, layout, navigation, and preferences.

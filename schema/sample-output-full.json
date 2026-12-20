@@ -1,0 +1,69 @@
+{
+  "metrics": {
+    "consumption": {
+      "ane_w": 0.125,
+      "cpu_w": 2.5,
+      "gpu_w": 1.125,
+      "package_w": 3.75
+    },
+    "e_clusters": [
+      {
+        "cpus": [
+          {
+            "active_ratio": 0.25,
+            "dvfm_states": [
+              { "active_ratio": 0.125, "freq_mhz": 600 },
+              { "active_ratio": 0.125, "freq_mhz": 1600 }
+            ],
+            "freq_mhz": 1100.0,
+            "id": 0
+          }
+        ],
+        "dvfm_states": [
+          { "active_ratio": 0.125, "freq_mhz": 600 },
+          { "active_ratio": 0.125, "freq_mhz": 1600 }
+        ],
+        "freq_mhz": 1100.0,
+        "name": "E-Cluster"
+      }
+    ],
+    "gpu": {
+      "active_ratio": 0.375,
+      "dvfm_states": [
+        { "active_ratio": 0.125, "freq_mhz": 500 },
+        { "active_ratio": 0.25, "freq_mhz": 1000 }
+      ],
+      "freq_mhz": 750.0
+    },
+    "memory": {
+      "ram_total": 8589934592,
+      "ram_used": 5905580032,
+      "swap_total": 1073741824,
+      "swap_used": 268435456
+    },
+    "p_clusters": [],
+    "s_clusters": [],
+    "thermal_pressure": "Nominal"
+  },
+  "soc": {
+    "cpu_brand_name": "Apple M1",
+    "max_ane_w": 8.0,
+    "max_cpu_w": 20.0,
+    "max_gpu_w": 20.0,
+    "max_package_w": 48.0,
+    "num_cpu_cores": 8,
+    "num_efficiency_cores": 4,
+    "num_gpu_cores": 8,
+    "num_performance_cores": 4
+  },
+  "vm_stat": {
+    "page_size": 16384,
+    "pages_active": 196608,
+    "pages_anonymous": 262144,
+    "pages_compressed": 32768,
+    "pages_file_backed": 65536,
+    "pages_free": 131072,
+    "pages_inactive": 131072,
+    "pages_wired": 65536
+  }
+}

@@ -1,6 +1,6 @@
 //! Deterministic backend frames for view and interactive tests.
 
-use pumas_collector::frame::{
+use crate::ui::telemetry::frame::{
     ColorRole, CpuCluster, CpuFrame, CpuRow, FreqTable, GpuFrame, MemLine, MemSpan, MemoryFrame,
     Meter, OverviewFrame, SparkText, Thermals,
 };

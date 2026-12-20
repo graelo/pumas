@@ -10,6 +10,13 @@ scale_fn!(watts,
     unit: "W",
     doc: "Return a string with the value and its si-scaled unit of watts.");
 
+/// Presentation built once from the first sample's machine metadata.
+#[derive(Default)]
+pub(crate) struct Session {
+    pub header: RenderedHeader,
+    pub soc_rows: SocRows,
+}
+
 /// Session-static title-bar strings.
 #[derive(Clone, Default)]
 pub(crate) struct RenderedHeader {

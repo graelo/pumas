@@ -3,8 +3,8 @@
 
 use std::{cmp::Reverse, ops::Range};
 
+use crate::ui::telemetry::frame::Thermals;
 use iocraft::prelude::*;
-use pumas_collector::frame::Thermals;
 
 use crate::ui::{navigation::Tab, theme::Theme};
 

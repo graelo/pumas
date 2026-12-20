@@ -1,8 +1,4 @@
-//! The `Frame` data-plane contract.
-//!
-//! A [`Frame`] contains prepared labels, gauge ratios, and history samples
-//! with their scale ceilings. It has no terminal geometry or concrete colors;
-//! consumers choose how to fit and display the data.
+//! Private render model for one dashboard update.
 
 /// A gauge + its sparkline, fully prepared.
 ///
@@ -10,7 +6,7 @@
 /// and `spark`/`spark_max` drive the sparkline. There is no peak field — the
 /// peak is already baked into `title`.
 #[derive(Clone)]
-pub struct Meter {
+pub(crate) struct Meter {
     /// Pre-formatted gauge label, e.g. `"E-Cluster: 21.8 % @ 973 MHz (peak: 22.1 %)"`.
     pub title: String,
     /// Gauge fill ratio, `0.0..=1.0`.
@@ -23,7 +19,7 @@ pub struct Meter {
 
 /// A live summary (no gauge) plus a sparkline. Used by the Overview Package section.
 #[derive(Clone)]
-pub struct SparkText {
+pub(crate) struct SparkText {
     /// Current power and peak, e.g. `"130.55 mW (peak: 6.48 W)"`.
     pub summary: String,
     /// Sparkline data (full history).
@@ -35,7 +31,7 @@ pub struct SparkText {
 /// Thermal-pressure indicator: the text plus whether it is nominal (accent) or
 /// not (Yellow).
 #[derive(Clone)]
-pub struct Thermals {
+pub(crate) struct Thermals {
     /// Pressure text, e.g. `"Nominal"`.
     pub pressure: String,
     /// `true` => accent color; `false` => Yellow.
@@ -44,7 +40,7 @@ pub struct Thermals {
 
 /// The Overview tab snapshot.
 #[derive(Clone)]
-pub struct OverviewFrame {
+pub(crate) struct OverviewFrame {
     /// Current CPU power and peak, kept visible when the clusters are folded.
     pub cpu_summary: String,
     /// One meter per E-cluster, in order (frontend pairs via `chunks(2)`).
@@ -71,7 +67,7 @@ pub struct OverviewFrame {
 
 /// A single CPU core row on the CPU tab.
 #[derive(Clone)]
-pub struct CpuRow {
+pub(crate) struct CpuRow {
     /// Left accent label, `"{id:2} -"`.
     pub id_label: String,
     /// Activity gauge fill ratio.
@@ -97,7 +93,7 @@ pub struct CpuRow {
 
 /// A CPU cluster block on the CPU tab.
 #[derive(Clone)]
-pub struct CpuCluster {
+pub(crate) struct CpuCluster {
     /// Cluster name reported by powermetrics, e.g. `P1-Cluster`.
     pub name: String,
     /// One row per CPU core in the cluster.
@@ -107,14 +103,14 @@ pub struct CpuCluster {
 /// 2-column DVFM frequency table shared by the CPU/GPU tabs. Rows are
 /// `(left_label, right_value)` with the right value rendered bold.
 #[derive(Clone)]
-pub struct FreqTable {
+pub(crate) struct FreqTable {
     /// Table rows.
     pub rows: Vec<(String, String)>,
 }
 
 /// The CPU tab snapshot.
 #[derive(Clone)]
-pub struct CpuFrame {
+pub(crate) struct CpuFrame {
     /// Clusters in order: E…, then P…, then S….
     pub clusters: Vec<CpuCluster>,
     /// DVFM frequency table.
@@ -123,7 +119,7 @@ pub struct CpuFrame {
 
 /// The GPU tab snapshot.
 #[derive(Clone)]
-pub struct GpuFrame {
+pub(crate) struct GpuFrame {
     /// Activity gauge fill ratio.
     pub act_ratio: f64,
     /// Activity label, `"{:.1}%"`.
@@ -158,7 +154,7 @@ pub struct GpuFrame {
 /// Theme color role for a [`MemSpan`] (mapped to a concrete color in the
 /// frontend theme).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColorRole {
+pub(crate) enum ColorRole {
     /// Accent color.
     Accent,
     /// Gauge foreground.
@@ -171,7 +167,7 @@ pub enum ColorRole {
 
 /// A colored text span on a Memory-tab line.
 #[derive(Clone)]
-pub struct MemSpan {
+pub(crate) struct MemSpan {
     /// Span text.
     pub text: String,
     /// Theme color role.
@@ -180,25 +176,23 @@ pub struct MemSpan {
 
 /// A single Memory-tab line, made of one or more colored spans.
 #[derive(Clone)]
-pub struct MemLine {
+pub(crate) struct MemLine {
     /// Spans composing the line (empty = blank line).
     pub spans: Vec<MemSpan>,
 }
 
-/// The Memory tab snapshot. `vm_stat` is collected in the backend, so the
-/// lines arrive pre-formatted and pre-colored.
+/// Memory tab lines formatted from a decoded sample, with theme color roles.
 #[derive(Clone)]
-pub struct MemoryFrame {
+pub(crate) struct MemoryFrame {
     /// Activity-Monitor-compatible VM statistics block.
     pub vm_lines: Vec<MemLine>,
     /// Sysinfo statistics block.
     pub sysinfo_lines: Vec<MemLine>,
 }
 
-/// One owned snapshot per sample. Session-static machine information is
-/// available separately from [`Collector::machine`](crate::Collector::machine).
+/// One owned display frame per sample, excluding session-static machine information.
 #[derive(Clone)]
-pub struct Frame {
+pub(crate) struct Frame {
     /// Live thermal pressure displayed in the tab bar.
     pub thermals: Thermals,
     /// Overview tab.

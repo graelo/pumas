@@ -44,6 +44,12 @@
                         "$ref": "#/definitions/Cluster"
                     }
                 },
+                "s_clusters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Cluster"
+                    }
+                },
                 "thermal_pressure": {
                     "type": "string"
                 }

@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "title": "Pumas full JSONL sample",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["metrics", "soc"],
+  "properties": {
+    "metrics": { "$ref": "schema.json#/definitions/Metrics" },
+    "soc": { "$ref": "schema.json#/definitions/Soc" },
+    "vm_stat": {
+      "description": "Detailed VM statistics, omitted when vm_stat is unavailable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_size",
+        "pages_active",
+        "pages_anonymous",
+        "pages_compressed",
+        "pages_file_backed",
+        "pages_free",
+        "pages_inactive",
+        "pages_wired"
+      ],
+      "properties": {
+        "page_size": { "type": "integer", "minimum": 1, "description": "Page size in bytes." },
+        "pages_active": { "type": "integer", "minimum": 0 },
+        "pages_anonymous": { "type": "integer", "minimum": 0 },
+        "pages_compressed": { "type": "integer", "minimum": 0 },
+        "pages_file_backed": { "type": "integer", "minimum": 0 },
+        "pages_free": { "type": "integer", "minimum": 0 },
+        "pages_inactive": { "type": "integer", "minimum": 0 },
+        "pages_wired": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

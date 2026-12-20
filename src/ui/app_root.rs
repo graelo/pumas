@@ -9,8 +9,7 @@
 use std::ops::Range;
 
 use iocraft::prelude::*;
-use pumas_collector::frame::Frame;
-use smol::channel::Receiver;
+use smol::stream::StreamExt;
 
 use crate::ui::{
     components::{
@@ -23,8 +22,9 @@ use crate::ui::{
     navigation::{Command, Direction, Navigation, PaneCommand, Tab},
     overview_state::{OverviewPanel, OverviewUi},
     panel_state::{TabPanels, focus_step},
-    session::{RenderedHeader, SocRows},
+    session::{Session, SocRows},
     settings::{Preferences, StartupSettings},
+    telemetry::{DisplayStream, frame::Frame},
     theme::Theme,
     viewport::{ScrollState, TabScroll, reveal_section, scroll_event, viewport},
     views::{
@@ -236,12 +236,8 @@ fn apply_pane_command(
 
 #[derive(Default, Props)]
 pub(crate) struct PumasAppProps {
-    /// Backend frame stream. Taken once into the draining `use_future`.
-    pub rx: Option<Receiver<Frame>>,
-    /// Session-static title-bar strings.
-    pub header: Option<RenderedHeader>,
-    /// Session-static SoC-tab rows (built once, taken into state on first render).
-    pub soc_rows: Option<SocRows>,
+    /// The UI's presentation stream, decoded from the collector's JSONL.
+    pub samples: Option<DisplayStream>,
     /// Loaded settings and their storage, for interactive sessions.
     pub settings: Option<StartupSettings>,
     /// Resolved theme colors.
@@ -303,23 +299,23 @@ pub(crate) fn PumasApp(
     let mut should_exit = hooks.use_state(|| false);
     let system = hooks.use_context_mut::<SystemContext>();
 
-    // Header is session-static: take it once into state on first render.
-    let header = props.header.take();
-    let header = hooks.use_state(move || header.unwrap_or_default());
+    let mut session = hooks.use_state(Session::default);
 
-    // SoC rows are session-static too: take once into state.
-    let soc_rows = props.soc_rows.take();
-    let soc_rows = hooks.use_state(move || soc_rows.unwrap_or_default());
-
-    // Drain the backend channel. `use_future` spawns exactly once, so taking
-    // the receiver out of props here is safe (it is `Some` only on first
-    // render). When the collector drops its sender (error or shutdown),
-    // `recv()` errors, we fall through and request exit.
-    let rx = props.rx.take();
+    // Polling the stream decodes each record and updates history even if
+    // several samples arrive before iocraft renders the next screen.
+    let samples = props.samples.take();
     hooks.use_future(async move {
-        if let Some(rx) = rx {
-            while let Ok(frame) = rx.recv().await {
-                frame_state.set(Some(frame));
+        if let Some(mut samples) = samples {
+            while let Some(sample) = samples.next().await {
+                match sample {
+                    Ok(sample) => {
+                        if let Some(first) = sample.session {
+                            session.set(first);
+                        }
+                        frame_state.set(Some(sample.frame));
+                    }
+                    Err(error) => notice.set(format!("Sample ignored: {error}")),
+                }
             }
         }
         should_exit.set(true);
@@ -377,7 +373,7 @@ pub(crate) fn PumasApp(
                 key,
                 navigation,
                 frame,
-                &soc_rows.read(),
+                &session.read().soc_rows,
                 panel_ui,
                 scroll,
                 (width, rows),
@@ -408,9 +404,9 @@ pub(crate) fn PumasApp(
         system.exit();
     }
 
-    let header = header.read();
-    let program_name = header.program_name.clone();
-    let machine_desc = header.machine_desc.clone();
+    let session = session.read();
+    let program_name = session.header.program_name.clone();
+    let machine_desc = session.header.machine_desc.clone();
     let w = usize::from(width);
 
     // Splash full-screen until the first frame arrives (mirrors the original
@@ -443,7 +439,7 @@ pub(crate) fn PumasApp(
             Tab::Cpu => cpu(&frame.cpu, w, theme, ui.detail(active), style),
             Tab::Gpu => gpu(&frame.gpu, w, theme, ui.detail(active), style),
             Tab::Memory => memory(&frame.memory, w, theme, ui.detail(active), style),
-            Tab::Soc => soc(&soc_rows.read(), w, theme, ui.detail(active), style),
+            Tab::Soc => soc(&session.soc_rows, w, theme, ui.detail(active), style),
         };
         viewport(content, rows, active, scroll)
     });

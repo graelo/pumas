@@ -20,6 +20,14 @@ pub enum Error {
         source: std::num::ParseIntError,
     },
 
+    /// Error decoding a collector JSONL record.
+    #[error("invalid JSONL sample: {source}")]
+    JsonSample {
+        #[from]
+        /// Source error.
+        source: serde_json::Error,
+    },
+
     /// Error parsing a plist.
     #[error("plist parsing error: `{0}`")]
     PlistParsingError(String),
@@ -59,4 +67,15 @@ pub enum Error {
     /// Error powermetrics exited with non-zero status.
     #[error("powermetrics ({0}), error: `{1}`")]
     PowermetricsNonZeroExit(process::ExitStatus, String),
+}
+
+impl Error {
+    /// Whether macOS rejected sampling because root privileges were missing.
+    pub fn requires_superuser(&self) -> bool {
+        matches!(
+            self,
+            Self::PowermetricsNonZeroExit(status, msg)
+                if status.code() == Some(1) && msg.contains("superuser")
+        )
+    }
 }

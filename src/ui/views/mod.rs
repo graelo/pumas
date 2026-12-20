@@ -15,7 +15,7 @@ mod tests;
 
 use iocraft::prelude::*;
 
-use pumas_collector::frame::FreqTable;
+use crate::ui::telemetry::frame::FreqTable;
 
 use crate::ui::{
     components::sparkline::{RenderedSparkline, Sparkline},

@@ -7,6 +7,8 @@
 
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, System};
 
+use super::vm_stat::VmStats;
+
 pub(crate) struct CpuMetrics {
     /// CPU ID (0 - ...)
     pub(crate) id: u16,
@@ -38,7 +40,7 @@ impl SystemState {
         Self { system }
     }
 
-    pub(crate) fn latest_metrics(&mut self) -> Metrics {
+    pub(crate) fn latest_metrics(&mut self) -> (Metrics, Option<VmStats>) {
         self.system
             .refresh_cpu_specifics(CpuRefreshKind::nothing().with_usage());
         self.system
@@ -56,8 +58,9 @@ impl SystemState {
             })
             .collect();
 
-        // Use vm_stat for better memory accounting on macOS, fallback to sysinfo if it fails
-        let memory_metrics = if let Ok(vm_stats) = super::vm_stat::VmStats::collect() {
+        // One VM reading supplies both RAM accounting and the optional full export.
+        let vm_stats = VmStats::collect().ok();
+        let memory_metrics = if let Some(vm_stats) = &vm_stats {
             MemoryMetrics {
                 ram_total: self.system.total_memory(), // Use sysinfo for total memory (more reliable)
                 ram_used: vm_stats.activity_monitor_memory_used(),
@@ -74,9 +77,12 @@ impl SystemState {
             }
         };
 
-        Metrics {
-            cpu_metrics,
-            memory_metrics,
-        }
+        (
+            Metrics {
+                cpu_metrics,
+                memory_metrics,
+            },
+            vm_stats,
+        )
     }
 }

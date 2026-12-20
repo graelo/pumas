@@ -3,13 +3,13 @@
 //! iocraft cannot expose a flex-allocated width at element-*build* time, so the
 //! leaf widgets (gauge/sparkline/line_gauge) take explicit dimensions. This
 //! module turns the viewport size and [`OverviewFrame`] shape into per-cell
-//! dimensions. The backend [`Frame`] stays independent of terminal size.
+//! dimensions. The prepared [`Frame`] stays independent of terminal size.
 //!
-//! [`Frame`]: pumas_collector::frame::Frame
+//! [`Frame`]: crate::ui::telemetry::frame::Frame
 
 use std::ops::Range;
 
-use pumas_collector::frame::OverviewFrame;
+use crate::ui::telemetry::frame::OverviewFrame;
 
 use crate::ui::{
     overview_state::{OverviewPanel, OverviewUi, PanelMode},

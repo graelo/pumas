@@ -120,6 +120,12 @@ brew install graelo/tap/pumas
 cargo install pumas
 ```
 
+For the standalone JSONL streamer without the terminal UI or its dependencies:
+
+```sh
+cargo install pumas-collector
+```
+
 ### Manual Build from Source
 
 - Steps:
@@ -143,6 +149,10 @@ cargo build --release
 ```
 
 4. Copy `target/release/pumas` to a directory in your `PATH`.
+
+To build only the standalone exporter, run
+`cargo build --locked --release -p pumas-collector` and use
+`target/release/pumas-collector`.
 
 ### Prebuilt Binary Download
 
@@ -196,10 +206,10 @@ Options:
   -V, --version  Print version
 ```
 
-Pumas can run in two modes: UI mode (the default) and JSON mode.
+Pumas can run in two modes: UI mode (the default) and JSON Lines export.
 
 ```sh
-$ pumas run --help
+$ pumas run -h
 Run the power usage monitor
 
 Usage: pumas run [OPTIONS]
@@ -208,30 +218,32 @@ Options:
   -i, --sample-rate <SAMPLE_RATE_MS>
           Update rate (milliseconds): min: 100 [default: 1000]
       --history-size <HISTORY_SIZE>
-          History buffer size: default: 128 [default: 128]
+          History buffer size [default: 128]
       --accent-color <ACCENT_COLOR>
-          Accent color for labels: ASCII code in 0~255, default: green [default: 2]
+          ASCII code for labels, max: 255, default: green [default: 2]
       --gauge-fg-color <GAUGE_FG_COLOR>
-          Gauge foreground color: ASCII code in 0~255, default: green [default: 2]
+          ASCII code, max=255, default: green [default: 2]
       --gauge-bg-color <GAUGE_BG_COLOR>
-          Gauge background color: ASCII code in 0~255, default: white [default: 7]
+          ASCII code, max=255, default: white [default: 7]
       --history-fg-color <HISTORY_FG_COLOR>
-          History foreground color: ASCII code in 0~255, default: blue [default: 4]
+          ASCII code, max=255, default: blue [default: 4]
       --history-bg-color <HISTORY_BG_COLOR>
-          History background color: ASCII code in 0~255, default: white [default: 7]
+          ASCII code, max=255, default: white [default: 7]
       --json
-          Print metrics to stdout as JSON instead of running the UI
+          Print metrics to stdout as JSON Lines instead of running the UI [alias: --jsonl]
+      --include-vm-stat
+          Include VM statistics in JSONL output when available
   -h, --help
           Print help (see more with '--help')
   -V, --version
           Print version
 ```
 
-### JSON Mode
+### JSON Lines export
 
-In JSON mode, Pumas will stream metrics to stdout as JSON instead of running
-the UI. You can then pipe the metrics to `jq`, or create a node-exporter for
-Prometheus, etc.
+`pumas run --json` (or `--jsonl`) writes one JSON object per sample to stdout
+without starting the UI. Each line contains machine metadata (`soc`) and
+current measurements (`metrics`), not histories or peaks.
 
 For instance, the following command will stream the active ratio of the third
 CPU core of the first CPU cluster at each sample interval:
@@ -243,8 +255,19 @@ $ sudo pumas run --json | jq '.metrics.e_clusters[0].cpus[2].active_ratio'
 ^C
 ```
 
-The JSON schema and an example are available in the [schema](./schema)
-directory.
+Add `--include-vm-stat` to include detailed numeric VM statistics. The
+standalone `pumas-collector` binary emits these full records by default and
+does not depend on the terminal UI. Both commands take the sampling interval
+in milliseconds (default 1000, minimum 100).
+
+```sh
+sudo pumas run --jsonl --include-vm-stat
+sudo pumas-collector --sample-rate 500 | jq '.vm_stat'
+```
+
+The `vm_stat` object is omitted if those readings are unavailable. Diagnostics
+go to stderr. See the [schema directory](./schema) for both output schemas
+and example records.
 
 ### Quick Launch
 

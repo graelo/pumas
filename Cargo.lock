@@ -880,6 +880,7 @@ dependencies = [
  "clap_complete",
  "iocraft",
  "libc",
+ "num-traits",
  "pumas-collector",
  "serde",
  "si-scale",
@@ -893,11 +894,9 @@ name = "pumas-collector"
 version = "0.1.0"
 dependencies = [
  "assert_approx_eq",
- "num-traits",
  "plist",
  "serde",
  "serde_json",
- "si-scale",
  "sysinfo",
  "thiserror",
 ]

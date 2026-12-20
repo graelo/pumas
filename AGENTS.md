@@ -12,7 +12,8 @@ This file contains instructions for coding agents working in this repository.
 
 `pumas` is a power usage monitor for Apple Silicon Macs, inspired by `nvtop`
 and reimplemented from the ideas in `asitop`. The Cargo workspace contains
-`pumas` (library, CLI, and UI) and `pumas-collector` (blocking collection).
+`pumas` (library, CLI, and UI) and `pumas-collector` (blocking library and
+standalone JSONL binary).
 The collector uses macOS's `powermetrics`, `sysinfo`, `sysctl`,
 `system_profiler`, and `vm_stat` to gather CPU, GPU, ANE, memory, frequency,
 and package power metrics.
@@ -25,17 +26,18 @@ unless the task explicitly requires it.
 
 1. `monitor` selects JSON export or the interactive UI. In UI mode it owns the
    collector thread and bounded `smol::channel`.
-2. `pumas-collector` owns the external processes, metric merging, and history.
-   It streams owned `Frame` snapshots or JSON lines to a blocking callback.
-3. `ui` owns the iocraft frontend, tab navigation, terminal input, and
-    rendering.
+2. `pumas-collector` owns the external processes and metric merging.
+   It emits JSONL to a blocking callback or writer, with no display state.
+3. `ui` decodes JSONL and owns history, peaks, the iocraft frontend, tab
+   navigation, terminal input, and rendering.
 
 Key modules:
 
 - `src/config.rs`: Clap configuration shared by the library and binary.
 - `src/monitor.rs`: public monitor entry point and UI/JSON dispatch.
-- `crates/pumas-collector/src/backend/`: collection, prepared frames, and
-  history.
+- `crates/pumas-collector/src/backend/`: collection and JSONL delivery.
+- `crates/pumas-collector/src/main.rs`: standalone full JSONL exporter.
+- `src/ui/telemetry/`: JSONL decoding, history, and private render models.
 - `crates/pumas-collector/src/modules/`: `powermetrics`, `sysinfo`, SoC, and
   VM-stat sources.
 - `src/ui/`: iocraft application, components, layouts, themes, and tab views.

@@ -1,11 +1,6 @@
-//! Power and Usage metrics coming from the macOS `powermetrics` tool and the `sysinfo` crate.
-//!
-//! These metrics are represented a bit differently than at the parsing stage (in `plist_parsing`)
-//! in order to simplify computations and simplify access from the UI.
+//! Measurements merged from macOS `powermetrics` and `sysinfo`.
 
-use std::str::FromStr;
-
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Result,
@@ -22,32 +17,23 @@ use crate::{
 /// - Mx Max chips have one E cluster and two P clusters.
 /// - Mx Ultra chips have multiple E clusters and multiple P clusters.
 ///
-#[derive(Debug, Serialize)]
-pub(crate) struct Metrics {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Metrics {
     /// Efficiency Cluster metrics.
-    pub(crate) e_clusters: Vec<ClusterMetrics>,
+    pub e_clusters: Vec<ClusterMetrics>,
     /// Performance Cluster metrics.
-    pub(crate) p_clusters: Vec<ClusterMetrics>,
+    pub p_clusters: Vec<ClusterMetrics>,
     /// Super Cluster metrics (M5 Pro/Max and above).
-    pub(crate) s_clusters: Vec<ClusterMetrics>,
+    #[serde(default)]
+    pub s_clusters: Vec<ClusterMetrics>,
     /// GPU metrics.
-    pub(crate) gpu: GpuMetrics,
+    pub gpu: GpuMetrics,
     /// Power consumption in W of the CPU, GPU, ANE, and package.
-    pub(crate) consumption: PowerConsumption,
+    pub consumption: PowerConsumption,
     /// Thermal pressure.
-    pub(crate) thermal_pressure: String,
+    pub thermal_pressure: String,
     /// Memory metrics.
-    pub(crate) memory: MemoryMetrics,
-}
-
-impl FromStr for Metrics {
-    type Err = Error;
-
-    fn from_str(content: &str) -> std::result::Result<Self, Self::Err> {
-        let pm: plist_parsing::Metrics = plist::from_bytes(content.as_bytes())
-            .map_err(|e| Error::PlistParsingError(e.to_string()))?;
-        Ok(Self::from(pm))
-    }
+    pub memory: MemoryMetrics,
 }
 
 impl Metrics {
@@ -80,10 +66,7 @@ impl Metrics {
     /// Yes this is ugly, but it's the only way to get the correct active ratio given that the
     /// powermetrics tool reports incorrect values on M2 chips.
     ///
-    pub fn set_cpus_active_ratio(
-        mut self,
-        sysinfo_metrics: &[sysinfo::CpuMetrics],
-    ) -> Result<Self> {
+    fn set_cpus_active_ratio(mut self, sysinfo_metrics: &[sysinfo::CpuMetrics]) -> Result<Self> {
         if self.num_cpus() != sysinfo_metrics.len() {
             return Err(Error::MisalignedCpuId(format!(
                 "Number of powermetrics CPUs: {} != number of sysinfo CPUs: {}",
@@ -198,36 +181,29 @@ impl From<plist_parsing::Metrics> for Metrics {
 }
 
 /// Power consumption in W of the CPU, GPU, ANE, and package.
-#[derive(Debug, Serialize)]
-pub(crate) struct PowerConsumption {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PowerConsumption {
     /// CPU power consumption in W.
-    pub(crate) cpu_w: f32,
+    pub cpu_w: f32,
     /// GPU power consumption in W.
-    pub(crate) gpu_w: f32,
+    pub gpu_w: f32,
     /// Apple Neural Engine power consumption in W.
-    pub(crate) ane_w: f32,
+    pub ane_w: f32,
     /// Package power consumption in W.
-    pub(crate) package_w: f32,
+    pub package_w: f32,
 }
 
 /// Metrics for a single cluster.
-#[derive(Debug, Serialize)]
-pub(crate) struct ClusterMetrics {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ClusterMetrics {
     /// Cluster name: e.g. "E-Cluster" or "P-Cluster", or "P0-Cluster", "P1-Cluster", etc.
-    pub(crate) name: String,
+    pub name: String,
     /// Cluster frequency (max of all CPUs) in MHz.
-    pub(crate) freq_mhz: f64,
+    pub freq_mhz: f64,
     /// Cluster dvfm states.
-    pub(crate) dvfm_states: Vec<DvfmState>,
+    pub dvfm_states: Vec<DvfmState>,
     /// Individual CPU metrics.
-    pub(crate) cpus: Vec<CpuMetrics>,
-}
-
-impl ClusterMetrics {
-    /// Cluster active ratio (mean of all CPU active ratios).
-    pub(crate) fn active_ratio(&self) -> f32 {
-        self.cpus.iter().map(|c| c.active_ratio as f32).sum::<f32>() / self.cpus.len() as f32
-    }
+    pub cpus: Vec<CpuMetrics>,
 }
 
 impl From<&plist_parsing::ClusterMetrics> for ClusterMetrics {
@@ -242,16 +218,16 @@ impl From<&plist_parsing::ClusterMetrics> for ClusterMetrics {
 }
 
 /// Metrics for a single CPU.
-#[derive(Debug, Serialize)]
-pub(crate) struct CpuMetrics {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CpuMetrics {
     /// CPU ID.
-    pub(crate) id: u16,
+    pub id: u16,
     /// CPU frequency in MHz.
-    pub(crate) freq_mhz: f64,
+    pub freq_mhz: f64,
     /// CPU active ratio.
-    pub(crate) active_ratio: f64,
+    pub active_ratio: f64,
     /// CPU dvfm states.
-    pub(crate) dvfm_states: Vec<DvfmState>,
+    pub dvfm_states: Vec<DvfmState>,
 }
 
 impl From<&plist_parsing::Cpu> for CpuMetrics {
@@ -265,47 +241,15 @@ impl From<&plist_parsing::Cpu> for CpuMetrics {
     }
 }
 
-impl CpuMetrics {
-    /// Return the frequencies of all DVFM states.
-    pub(crate) fn frequencies_mhz(&self) -> Vec<u16> {
-        self.dvfm_states
-            .iter()
-            .map(|state| state.freq_mhz)
-            .collect::<Vec<_>>()
-    }
-
-    pub(crate) fn max_frequency(&self) -> u16 {
-        self.dvfm_states
-            .iter()
-            .map(|state| state.freq_mhz)
-            .max()
-            .expect("dvfm_states should not be empty")
-    }
-
-    pub(crate) fn min_frequency(&self) -> u16 {
-        self.dvfm_states
-            .iter()
-            .map(|state| state.freq_mhz)
-            .min()
-            .expect("dvfm_states should not be empty")
-    }
-
-    pub(crate) fn freq_ratio(&self) -> f64 {
-        let min = self.min_frequency() as f64;
-        let max = self.max_frequency() as f64;
-        ((self.freq_mhz - min).max(0.0) / (max - min).max(1.0)).clamp(0.0, 1.0)
-    }
-}
-
 /// Metrics for the GPU.
-#[derive(Debug, Serialize)]
-pub(crate) struct GpuMetrics {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GpuMetrics {
     /// GPU frequency in MHz.
-    pub(crate) freq_mhz: f64,
+    pub freq_mhz: f64,
     /// GPU active ratio.
-    pub(crate) active_ratio: f64,
+    pub active_ratio: f64,
     /// DVFM states.
-    pub(crate) dvfm_states: Vec<DvfmState>,
+    pub dvfm_states: Vec<DvfmState>,
 }
 
 impl From<&plist_parsing::GpuMetrics> for GpuMetrics {
@@ -318,43 +262,13 @@ impl From<&plist_parsing::GpuMetrics> for GpuMetrics {
     }
 }
 
-impl GpuMetrics {
-    /// Return the frequencies of all DVFM states.
-    pub(crate) fn frequencies_mhz(&self) -> Vec<u16> {
-        self.dvfm_states
-            .iter()
-            .map(|state| state.freq_mhz)
-            .collect::<Vec<_>>()
-    }
-
-    pub(crate) fn max_frequency(&self) -> u16 {
-        self.dvfm_states
-            .iter()
-            .map(|state| state.freq_mhz)
-            .max()
-            .expect("dvfm_states should not be empty")
-    }
-
-    pub(crate) fn min_frequency(&self) -> u16 {
-        self.dvfm_states
-            .iter()
-            .map(|state| state.freq_mhz)
-            .min()
-            .expect("dvfm_states should not be empty")
-    }
-
-    pub(crate) fn freq_ratio(&self) -> f64 {
-        let min = self.min_frequency() as f64;
-        let max = self.max_frequency() as f64;
-        ((self.freq_mhz - min).max(0.0) / (max - min).max(1.0)).clamp(0.0, 1.0)
-    }
-}
-
 /// Frequency ratios (from dynamic voltage and frequency management).
-#[derive(Debug, PartialEq, Serialize)]
-pub(crate) struct DvfmState {
-    pub(crate) freq_mhz: u16,
-    pub(crate) active_ratio: f64,
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+pub struct DvfmState {
+    /// Frequency of the state in MHz.
+    pub freq_mhz: u16,
+    /// Fraction of the sample spent active in this state.
+    pub active_ratio: f64,
 }
 
 impl From<&plist_parsing::DvfmState> for DvfmState {
@@ -367,28 +281,16 @@ impl From<&plist_parsing::DvfmState> for DvfmState {
 }
 
 /// Memory metrics: RAM and Swap.
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct MemoryMetrics {
-    pub(crate) ram_total: u64,
-    pub(crate) ram_used: u64,
-    pub(crate) swap_total: u64,
-    pub(crate) swap_used: u64,
-}
-
-impl MemoryMetrics {
-    pub(crate) fn ram_usage_ratio(&self) -> f64 {
-        if self.ram_total == 0 {
-            return 0.0; // Avoid division by zero
-        }
-        let ratio = self.ram_used as f64 / self.ram_total as f64;
-        ratio.min(1.0) // Cap at 100% to prevent gauge issues
-    }
-    pub(crate) fn swap_usage_ratio(&self) -> f64 {
-        if self.swap_total == 0 {
-            return 0.0;
-        }
-        self.swap_used as f64 / self.swap_total as f64
-    }
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct MemoryMetrics {
+    /// Total physical memory in bytes.
+    pub ram_total: u64,
+    /// Physical memory in use, in bytes.
+    pub ram_used: u64,
+    /// Total swap space in bytes.
+    pub swap_total: u64,
+    /// Swap space in use, in bytes.
+    pub swap_used: u64,
 }
 
 impl From<sysinfo::MemoryMetrics> for MemoryMetrics {
@@ -410,7 +312,8 @@ mod tests {
     fn test_powermetrics() {
         let content = std::fs::read_to_string("./tests/data/powermetrics-output-m1.xml")
             .expect("failed to read the file");
-        let powermetrics = Metrics::from_str(&content).expect("failed to parse the plist");
+        let powermetrics =
+            Metrics::from_bytes(content.as_bytes()).expect("failed to parse the plist");
 
         // E cluster 0.
         assert_eq!(powermetrics.e_clusters[0].freq_mhz, 1022.87);

@@ -3,10 +3,10 @@
 use std::process;
 
 use crate::{Result, error::Error};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Machine topology and approximate power ceilings discovered at startup.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SocInfo {
     /// Brand name of the CPU, e.g. "Apple M1".
     pub cpu_brand_name: String,
