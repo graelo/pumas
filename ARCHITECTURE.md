@@ -16,6 +16,10 @@ metrics. The terminal UI uses [`iocraft`](https://crates.io/crates/iocraft).
 - **`pumas-prometheus`** (`crates/pumas-prometheus/`) reads JSONL from stdin
   and serves the latest valid sample at `GET /metrics`. It never collects
   samples itself. Its HTTP dependency is isolated from the other packages.
+- **`pumas-web`** (`crates/pumas-web/`) serves an embedded browser dashboard
+  and a same-origin SSE feed for JSONL from stdin. Axum and Tokio are
+  dependencies of the dashboard only; its SVG charts use browser APIs
+  without third-party scripts or a frontend build.
 
 The workspace shares a lockfile and target directory. Publish
 `pumas-collector` before its consumers: local paths resolve workspace builds,
@@ -54,6 +58,13 @@ Collector::discover → Collector::stream_jsonl → one owned JSONL line per sam
   stdin. Freshness uses monotonic time since receipt. The server returns 503
   when there is no fresh sample and exits on stdin EOF. Only the producer in
   the pipe needs root privileges.
+- `pumas-web` decodes input on a blocking thread and publishes the latest
+  snapshot to a Tokio watch channel. Up to 16 concurrent SSE feeds can
+  observe it independently. A slow feed may skip updates; no samples queue
+  on the server. Receipt timestamps and event IDs are added in the feed,
+  not in collector JSONL. The browser deduplicates replayed IDs and keeps
+  its own rolling history. Freshness uses monotonic receipt time on the
+  server. EOF stops the server even if feeds are still open.
 - In TUI mode the app runs the blocking collector on its own OS thread. The
   bounded channel transfers the full JSONL, not a render model. The TUI
   decodes it and updates history and session peaks from each sample before

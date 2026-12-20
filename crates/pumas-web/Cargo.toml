@@ -1,0 +1,17 @@
+[package]
+name = "pumas-web"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "Serve a live browser dashboard from Pumas JSON Lines."
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+clap = { version = "4.2.1", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false }
+pumas-collector = { path = "../pumas-collector", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.2", default-features = false, features = ["net", "rt", "sync", "time"] }

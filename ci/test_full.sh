@@ -57,7 +57,7 @@ cargo nextest run --locked --workspace $NEXTEST_PROFILE --features="${FEATURES[*
 cargo build --locked --workspace --release
 
 BIN_DIR="target/${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}release"
-for binary in pumas pumas-collector pumas-prometheus; do
+for binary in pumas pumas-collector pumas-prometheus pumas-web; do
   case "${OSTYPE:-}" in
     msys*|cygwin*) binary="${binary}.exe" ;;
   esac

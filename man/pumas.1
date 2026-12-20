@@ -140,6 +140,27 @@ and
 It returns HTTP 503 when no fresh sample is available and exits when stdin
 closes.
 .PP
+With the collector and dashboard installed, start the pipeline:
+.PP
+.RS
+.nf
+sudo pumas-collector | pumas-web
+.fi
+.RE
+.PP
+Leave the pipeline running and open http://127.0.0.1:9810 in a browser.
+Only the collector needs root privileges.
+Press Ctrl+C in the terminal to stop the pipeline.
+The dashboard accepts
+.BI \-\-listen " IP:PORT"
+and
+.BI \-\-stale-after " SECONDS"
+(default 5).
+A non-loopback address exposes telemetry without authentication or TLS.
+The browser keeps a short chart history and remembers the Theme selection
+(Light, Dark, or System). System follows the desktop appearance by default.
+The server exits when stdin closes.
+.PP
 Generate completions for Zsh:
 .PP
 .RS
