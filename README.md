@@ -39,11 +39,11 @@ to gather metrics.
 sudo pumas run
 ```
 
-Pumas starts with the Overview tab focused. Use `←`/`→` to switch tabs or `↓`
-to focus the first panel. Use `↑`/`↓` or `k`/`j` to move between panel titles;
-press `↑` from the first panel to return to the tab bar. On a panel, `←` folds
-it to its heading and `→` expands it. The focused tab or panel title has an
-accent-colored background.
+Pumas starts with the Overview tab focused, or the SoC tab if only `soc` is
+selected. Use `←`/`→` to switch tabs or `↓` to focus the first panel. Use
+`↑`/`↓` or `k`/`j` to move between panel titles; press `↑` from the first panel
+to return to the tab bar. On a panel, `←` folds it to its heading and `→`
+expands it. The focused tab or panel title has an accent-colored background.
 
 On all tabs, `c` switches between compact mode (a rule after each heading's
 summary) and spaced mode (one blank line between panels).
@@ -55,19 +55,46 @@ graphs use one to four rows, taking blank rows in spaced mode into account.
 Inline histories on other tabs stay visible when their panels are expanded.
 
 The tab bar keeps the active tab visible in narrow terminals. When space allows,
-`‹` and `›` mark offscreen tabs and the bar shows live thermal pressure. Press
-`?` for shortcuts, then any key to dismiss the overlay.
+`‹` and `›` mark offscreen tabs and the bar shows live thermal pressure when
+selected. Press `?` for shortcuts, then any key to dismiss the overlay.
 
 Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Touchpad scrolling
 works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
 or `Ctrl-C` to quit.
 
-### Saving layout preferences
+### Choosing displayed metrics
 
-Press `Ctrl+S` to save panel folding, individual Overview history choices, and
-compact/spaced layout. Pumas loads these preferences on the next interactive
-launch. It doesn't save the current tab, focus, scroll position, or the
-temporary `Shift+Z` override. The title bar reports whether the save succeeded.
+Use `--metrics` with a comma-separated list to show only the groups you want:
+
+```sh
+sudo pumas run --metrics cpu,memory
+sudo pumas run --metrics all
+```
+
+- `cpu`: Overview CPU Clusters and the CPU tab
+- `gpu-ane`: Overview GPU & ANE and the GPU tab
+- `package`: Overview package power
+- `memory`: Overview RAM & swap and the Memory tab
+- `thermals`: live thermal pressure, in the Overview body if no chart panes
+  are selected
+- `soc`: SoC tab
+
+Unselected tabs and panels are hidden and skipped by the arrow keys. This
+changes only the display, not which metrics Pumas collects. `--metrics`
+cannot be combined with `--json` or `--jsonl`.
+
+An explicit list, including `all`, replaces the saved selection for that
+run. Without `--metrics`, Pumas uses the saved selection or shows all groups
+if none was saved.
+
+### Saving display preferences
+
+Press `Ctrl+S` to save the current metric selection, panel folding, individual
+Overview history choices, and compact/spaced layout. Hidden panels keep their
+preferences. Pumas writes settings only when you save, and loads them on the
+next interactive launch. It doesn't save the current tab, focus, scroll
+position, or the temporary `Shift+Z` override. The title bar reports whether
+the save succeeded.
 
 The settings file is `$XDG_CONFIG_HOME/pumas/config.toml` if `XDG_CONFIG_HOME`
 is absolute; otherwise it is `~/.config/pumas/config.toml`. When running with
@@ -229,6 +256,8 @@ Options:
           ASCII code, max=255, default: blue [default: 4]
       --history-bg-color <HISTORY_BG_COLOR>
           ASCII code, max=255, default: white [default: 7]
+      --metrics <GROUPS>
+          Display a comma-separated list of metric groups, or all [possible values: all, cpu, gpu-ane, package, memory, thermals, soc]
       --json
           Print metrics to stdout as JSON Lines instead of running the UI [alias: --jsonl]
       --include-vm-stat

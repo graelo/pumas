@@ -1,5 +1,11 @@
 //! Configuration.
 
+mod metrics;
+
+pub(crate) use metrics::MetricGroup;
+pub use metrics::MetricSelection;
+use metrics::MetricSelectionParser;
+
 use clap::{Parser, Subcommand};
 use clap_complete::Shell;
 use pumas_collector::CollectorConfig;
@@ -68,6 +74,12 @@ pub struct RunConfig {
     #[arg(long, default_value = "7")]
     pub history_bg_color: u8,
 
+    /// Display a comma-separated list of metric groups, or all.
+    ///
+    /// Overrides the saved selection for this run. If neither is set, show all.
+    #[arg(long, value_name = "GROUPS", value_parser = MetricSelectionParser, conflicts_with = "json")]
+    pub metrics: Option<MetricSelection>,
+
     /// Print metrics to stdout as JSON Lines instead of running the UI.
     #[arg(long, visible_alias = "jsonl")]
     pub json: bool,
@@ -108,6 +120,71 @@ pub struct UiColors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metric_selection_accepts_named_groups_and_rejects_bad_lists() {
+        let run = |options: &[&str]| {
+            let config = Config::try_parse_from(
+                ["pumas", "run"].into_iter().chain(options.iter().copied()),
+            )?;
+            let Command::Run { args } = config.command else {
+                panic!("expected run")
+            };
+            Ok::<_, clap::Error>(args.metrics)
+        };
+        assert_eq!(run(&[]).unwrap(), None);
+        assert_eq!(
+            run(&["--metrics", "memory,cpu"])
+                .unwrap()
+                .unwrap()
+                .to_string(),
+            "cpu,memory"
+        );
+        assert_eq!(
+            run(&["--metrics=all"]).unwrap(),
+            Some(MetricSelection::default())
+        );
+
+        for invalid in [
+            "",
+            ",",
+            "cpu,",
+            ",cpu",
+            "cpu,,memory",
+            "watts",
+            "cpu,all",
+            "all,soc",
+        ] {
+            let error = run(&["--metrics", invalid]).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{invalid:?}"
+            );
+        }
+        for flag in ["--json", "--jsonl"] {
+            let error = run(&[flag, "--metrics", "all"]).unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
+    }
+
+    #[test]
+    fn metric_group_candidates_are_in_help_and_completions() {
+        use clap::CommandFactory as _;
+
+        let mut command = Config::command();
+        let help = command
+            .find_subcommand_mut("run")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        let mut script = Vec::new();
+        clap_complete::generate(Shell::Bash, &mut command, "pumas", &mut script);
+        let completions = String::from_utf8(script).unwrap();
+        let groups = "all cpu gpu-ane package memory thermals soc";
+        assert!(help.contains(&groups.replace(' ', ", ")), "{help}");
+        assert!(completions.contains(groups), "{completions}");
+    }
 
     #[test]
     fn json_and_jsonl_select_the_same_output_modes() {

@@ -43,7 +43,15 @@ fn title_bar_snapshot() {
 #[test]
 fn tab_bar_overview_active_snapshot() {
     let theme = Theme::default();
-    let mut el = tab_bar(Tab::Overview, false, theme, 120, "", &thermals_fixture());
+    let mut el = tab_bar(
+        &Tab::ALL,
+        Tab::Overview,
+        false,
+        theme,
+        120,
+        "",
+        Some(&thermals_fixture()),
+    );
     let canvas = el.render(Some(120));
     assert_flat_snapshot("tab_bar_overview", &canvas.to_string());
     for col in 0..10 {
@@ -65,7 +73,16 @@ fn focused_tab_matches_the_pane_title_style() {
         accent: Color::AnsiValue(141),
         ..Theme::default()
     };
-    let canvas = tab_bar(Tab::Cpu, true, theme, 120, "", &thermals_fixture()).render(Some(120));
+    let canvas = tab_bar(
+        &Tab::ALL,
+        Tab::Cpu,
+        true,
+        theme,
+        120,
+        "",
+        Some(&thermals_fixture()),
+    )
+    .render(Some(120));
     // The CPU label (including padding) follows " Overview " and a separator.
     for col in 11..16 {
         let cell = canvas.cell(col, 0).unwrap();
@@ -82,12 +99,13 @@ fn focused_tab_matches_the_pane_title_style() {
 #[test]
 fn narrow_tab_bar_prioritizes_overflow_over_thermal_status() {
     let el = tab_bar(
+        &Tab::ALL,
         Tab::Overview,
         false,
         Theme::default(),
         47,
         "↓ more",
-        &thermals_fixture(),
+        Some(&thermals_fixture()),
     );
     let text = render_to_text(el, 47);
     assert!(text.contains("Overview · CPU · GPU · Memory · SoC"));
@@ -110,8 +128,16 @@ fn narrow_tab_bar_keeps_the_active_label_visible() {
         (Tab::Memory, 3, "Me…", "Me…"),
         (Tab::Memory, 1, "M", "M"),
     ] {
-        let canvas =
-            tab_bar(active, true, theme, width, "", &thermals_fixture()).render(Some(width));
+        let canvas = tab_bar(
+            &Tab::ALL,
+            active,
+            true,
+            theme,
+            width,
+            "",
+            Some(&thermals_fixture()),
+        )
+        .render(Some(width));
         let output = canvas.to_string();
         assert_eq!(output.lines().next().unwrap().trim_end(), row);
         let highlighted: String = (0..width)
@@ -148,7 +174,7 @@ fn overview_wide_snapshot() {
 }
 
 fn overview_text(f: &OverviewFrame, width: usize, rows: usize, ui: OverviewUi) -> String {
-    let lay = OverviewLayout::for_frame(width, rows, f, false);
+    let lay = OverviewLayout::for_frame(width, rows, f, false, &OverviewPanel::ALL);
     render_to_text(overview(f, &lay, ui, true, Theme::default()), width)
 }
 
@@ -177,7 +203,7 @@ fn pane_rails_and_title_focus_in_both_layouts() {
     ui.focus = OverviewPanel::Cpu;
     let left = PANEL_RAIL_WIDTH as usize;
     for spaced in [false, true] {
-        let layout = OverviewLayout::for_frame(120, 27, &f, spaced);
+        let layout = OverviewLayout::for_frame(120, 27, &f, spaced, &OverviewPanel::ALL);
         let canvas = overview(&f, &layout, ui, true, theme).render(Some(layout.width));
         let sections = layout.sections(ui);
         for (panel, title) in [
@@ -237,7 +263,7 @@ fn compact_rules_fill_only_the_space_after_the_heading() {
     let mut ui = OverviewUi::default();
     ui.toggle_history();
     for spaced in [false, true] {
-        let layout = OverviewLayout::for_frame(120, 40, &f, spaced);
+        let layout = OverviewLayout::for_frame(120, 40, &f, spaced, &OverviewPanel::ALL);
         let output = render_to_text(overview(&f, &layout, ui, true, theme), layout.width);
         let lines: Vec<_> = output.lines().collect();
         let sections = layout.sections(ui);
@@ -268,7 +294,7 @@ fn overview_reserves_history_rows_without_blank_cluster_gaps() {
         let output = overview_text(&f, 120, available_rows, OverviewUi::default());
         assert_eq!(output.lines().count(), expected_rows);
         assert!(!output.contains("Thermals"));
-        let layout = OverviewLayout::for_frame(120, available_rows, &f, false);
+        let layout = OverviewLayout::for_frame(120, available_rows, &f, false, &OverviewPanel::ALL);
         let s_heading = 1 + 2 + layout.spark_height;
         assert!(
             output
@@ -288,7 +314,7 @@ fn overview_paints_full_history_background_with_empty_or_partial_data() {
     f.gpu.spark_max = 1;
     f.ane.spark.clear();
     f.package.spark.clear();
-    let layout = OverviewLayout::for_frame(120, 40, &f, false);
+    let layout = OverviewLayout::for_frame(120, 40, &f, false, &OverviewPanel::ALL);
     let ui = OverviewUi::default();
     let canvas = overview(&f, &layout, ui, true, theme).render(Some(layout.width));
     let sections = layout.sections(ui);

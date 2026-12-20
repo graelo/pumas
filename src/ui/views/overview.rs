@@ -2,7 +2,7 @@
 
 use iocraft::prelude::*;
 
-use crate::ui::telemetry::frame::{Meter, OverviewFrame};
+use crate::ui::telemetry::frame::{Meter, OverviewFrame, Thermals};
 
 use crate::ui::{
     components::{
@@ -55,7 +55,7 @@ fn meter_cell(m: &Meter, width: usize, spark_height: usize, theme: Theme) -> Any
 fn pair_row(
     left: &Meter,
     right: &Meter,
-    lay: &OverviewLayout,
+    lay: &OverviewLayout<'_>,
     spark_height: usize,
     theme: Theme,
 ) -> AnyElement<'static> {
@@ -76,7 +76,7 @@ fn pair_row(
 /// Keep E/P/S pairing independent so an odd E count never pairs with a P.
 fn cluster_blocks(
     f: &OverviewFrame,
-    lay: &OverviewLayout,
+    lay: &OverviewLayout<'_>,
     spark_height: usize,
     theme: Theme,
 ) -> AnyElement<'static> {
@@ -99,12 +99,12 @@ fn cluster_blocks(
 
 pub(crate) fn overview(
     f: &OverviewFrame,
-    lay: &OverviewLayout,
+    lay: &OverviewLayout<'_>,
     ui: OverviewUi,
     panes_focused: bool,
     theme: Theme,
 ) -> AnyElement<'static> {
-    let sections = OverviewPanel::ALL.map(|section| {
+    let sections = lay.panels.iter().map(|&section| {
         let mode = ui.mode(section);
         let spark_height = mode.history_rows(lay.spark_height);
         let (title, summary) = match section {
@@ -148,5 +148,23 @@ pub(crate) fn overview(
             theme,
         )
     });
-    stack(Vec::from(sections), lay.spaced)
+    stack(sections.collect(), lay.spaced)
+}
+
+/// A read-only body when thermals are selected but no chart panes are visible.
+pub(crate) fn thermal_overview(
+    thermals: &Thermals,
+    width: usize,
+    theme: Theme,
+) -> AnyElement<'static> {
+    let label = "Thermals: ";
+    let mut contents = Vec::new();
+    if label.len() + thermals.pressure.chars().count() <= width {
+        contents.push(MixedTextContent::new(label));
+    }
+    contents.push(
+        MixedTextContent::new(thermals.pressure.clone())
+            .color(theme.thermal_color(thermals.is_nominal)),
+    );
+    element! { MixedText(wrap: TextWrap::NoWrap, contents) }.into_any()
 }

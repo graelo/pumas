@@ -138,6 +138,141 @@ async fn body_matches(
     .await;
 }
 
+fn dashboard_fixture() -> Frame {
+    Frame {
+        thermals: thermals_fixture(),
+        overview: fixture(),
+        cpu: cpu_fixture(),
+        gpu: gpu_fixture(),
+        memory: memory_fixture(),
+    }
+}
+
+#[test]
+fn selection_hides_tabs_and_panes_before_fitting_and_navigation() {
+    smol::block_on(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = StartupSettings::at_path_with_metrics(
+            tmp.path().join("config.toml"),
+            Some("soc,memory,package".parse().unwrap()),
+        );
+        let (input, mut app, terminal) = dashboard(dashboard_fixture(), Some(settings));
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        input.resize(120, 23);
+        let overview = wait_for_text(&mut frames, "Memory & SWAP").await;
+        let tabs = overview.lines().nth(1).unwrap();
+        assert_eq!(tabs.trim(), "Overview · Memory · SoC");
+        assert!(overview.contains("Package"));
+        for hidden in ["CPU Clusters", "GPU & ANE", "Thermals", "Nominal"] {
+            assert!(!overview.contains(hidden), "unexpected {hidden:?}");
+        }
+
+        input.resize(16, 8);
+        focus_matches(&mut frames, "Overview").await;
+        for (code, expected) in [
+            (KeyCode::Down, "Package"),
+            (KeyCode::Down, "Memory & SWAP"),
+            (KeyCode::Up, "Package"),
+            (KeyCode::Up, "Overview"),
+            (KeyCode::Right, "Memory"),
+            (KeyCode::Right, "SoC"),
+            (KeyCode::Left, "Memory"),
+        ] {
+            input.key(code);
+            focus_matches(&mut frames, expected).await;
+        }
+    });
+}
+
+#[test]
+fn single_group_soc_and_thermals_have_readable_startup_views() {
+    smol::block_on(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = |group: &str| {
+            StartupSettings::at_path_with_metrics(
+                tmp.path().join("config.toml"),
+                Some(group.parse().unwrap()),
+            )
+        };
+        let frame = dashboard_fixture();
+        let (input, mut app, terminal) = dashboard(frame.clone(), Some(settings("soc")));
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        input.resize(80, 20);
+        let soc = wait_for_text(&mut frames, "SoC Information").await;
+        assert_eq!(soc.lines().nth(1).unwrap().trim(), "SoC");
+        input.key(KeyCode::Down);
+        focus_matches(&mut frames, "SoC Information").await;
+        drop(frames);
+
+        let (input, mut app, terminal) = dashboard(frame.clone(), Some(settings("thermals")));
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        input.resize(22, 8);
+        let view = wait_for_text(&mut frames, "Thermals: Nominal").await;
+        assert_eq!(view.lines().nth(1).unwrap().trim(), "Overview");
+        assert_eq!(view.lines().nth(3).unwrap().trim(), "Thermals: Nominal");
+        input.resize(8, 8);
+        input.key(KeyCode::Down); // The readout is not an actionable pane.
+        input.sample(Frame {
+            thermals: Thermals {
+                pressure: "Heavy".into(),
+                is_nominal: false,
+            },
+            ..frame
+        });
+        let hot = wait_for_text(&mut frames, "Heavy").await;
+        assert_eq!(hot.lines().nth(3).unwrap().trim(), "Heavy");
+    });
+}
+
+#[test]
+fn saving_a_metric_override_preserves_hidden_panel_preferences() {
+    smol::block_on(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        let legacy = concat!(
+            "version = 1\n[preferences]\n",
+            "overview_folded = ['gpu-ane']\n",
+            "overview_history_off = ['cpu']\n",
+            "cpu_folded = ['P1-Cluster']\n",
+        );
+        std::fs::write(&path, legacy).unwrap();
+        let frame = dashboard_fixture();
+        let settings =
+            StartupSettings::at_path_with_metrics(path.clone(), Some("memory".parse().unwrap()));
+        let (input, mut app, terminal) = dashboard(frame.clone(), Some(settings));
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        input.resize(120, 23);
+        wait_for_text(&mut frames, "Memory & SWAP").await;
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
+        let mut save_key = KeyEvent::new(KeyEventKind::Press, KeyCode::Char('s'));
+        save_key.modifiers = KeyModifiers::CONTROL;
+        input.event(TerminalEvent::Key(save_key));
+        wait_for_text(&mut frames, "Settings saved").await;
+        drop(frames);
+
+        let settings = StartupSettings::at_path(path);
+        assert_eq!(settings.preferences.metrics.to_string(), "memory");
+        assert_eq!(
+            settings.preferences.overview_folded,
+            [OverviewPanel::GpuAne].into()
+        );
+        assert_eq!(
+            settings.preferences.overview_history_off,
+            [OverviewPanel::Cpu].into()
+        );
+        assert_eq!(
+            settings.preferences.cpu_folded,
+            ["P1-Cluster".into()].into()
+        );
+        let (input, mut app, terminal) = dashboard(frame, Some(settings));
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        input.resize(120, 23);
+        let restored = wait_for_text(&mut frames, "Memory & SWAP").await;
+        assert_eq!(restored.lines().nth(1).unwrap().trim(), "Overview · Memory");
+        assert!(!restored.contains("GPU & ANE"));
+    });
+}
+
 #[test]
 fn full_jsonl_drives_the_live_dashboard() {
     smol::block_on(async {
@@ -187,7 +322,8 @@ fn resize_and_scroll_tab_bodies() {
                 .last()
                 .is_some_and(|line| line.contains('█'))
         );
-        let spaced_layout = OverviewLayout::for_frame(120, 27, &overview_frame, true);
+        let spaced_layout =
+            OverviewLayout::for_frame(120, 27, &overview_frame, true, &OverviewPanel::ALL);
         let spaced_at_reported_size = render_to_text(
             overview(&overview_frame, &spaced_layout, ui, true, theme),
             120,
@@ -543,7 +679,7 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
         assert!(help.contains("Fold / expand the focused panel"));
         assert!(help.contains("Toggle compact / spaced layout"));
         assert!(help.contains("Shift+Z             Hide / restore all Overview histories"));
-        assert!(help.contains("Ctrl+S              Save panel and spacing preferences"));
+        assert!(help.contains("Ctrl+S              Save display preferences"));
         assert!(!help.contains("Toggle panel folding"));
         // Up closes the overlay without moving focus to the tab bar.
         input.key(KeyCode::Up);
@@ -603,7 +739,8 @@ fn detail_tabs_share_folding_and_global_spacing() {
         let rows = 40;
         input.resize(120, 43);
         let overview_at = |spaced| {
-            let layout = OverviewLayout::for_frame(120, rows, &frame.overview, spaced);
+            let layout =
+                OverviewLayout::for_frame(120, rows, &frame.overview, spaced, &OverviewPanel::ALL);
             render_to_text(
                 overview(&frame.overview, &layout, OverviewUi::default(), true, theme),
                 120,
@@ -752,11 +889,11 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         assert_eq!(prefs.overview_history_off, [OverviewPanel::Cpu].into());
         assert_eq!(prefs.cpu_folded, ["P1-Cluster".into()].into());
         let original = std::fs::read_to_string(&path).unwrap();
-        assert!(original.starts_with("version = 1\n"));
+        assert!(original.starts_with("version = 2\n"));
         assert!(!original.contains("focus") && !original.contains("hide_all"));
 
         // A failed save does not cancel the user's changes or erase their file.
-        std::fs::write(&path, "version = 2\n").unwrap();
+        std::fs::write(&path, "version = 3\n").unwrap();
         input.key(KeyCode::Char('c'));
         input.event(save);
         let failure = wait_for_text(&mut frames, "Save failed: unsupported settings version").await;
@@ -771,7 +908,7 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
             !lines[end - 1].trim().is_empty(),
             "compact mode still applies"
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "version = 2\n");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "version = 3\n");
         drop(frames);
         std::fs::write(&path, original).unwrap();
 
@@ -782,7 +919,8 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         let mut overview_ui = OverviewUi::default();
         overview_ui.toggle_history();
         overview_ui.set_folded(true);
-        let layout = OverviewLayout::for_frame(120, rows, &frame.overview, true);
+        let layout =
+            OverviewLayout::for_frame(120, rows, &frame.overview, true, &OverviewPanel::ALL);
         let restored = render_to_text(
             overview(&frame.overview, &layout, overview_ui, true, theme),
             120,
