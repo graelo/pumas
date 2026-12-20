@@ -17,6 +17,8 @@ and this project adheres to
 - Use `pumas run --metrics` to choose which metric groups appear in the TUI,
   and `Ctrl+S` to remember the selection. Sampling and JSON export are
   unchanged.
+- Run `pumas-prometheus` to serve power and utilization gauges from the
+  collector's JSONL stream without running the HTTP server as root.
 
 ### Changed
 

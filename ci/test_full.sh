@@ -38,7 +38,7 @@ fi
 
 set -x
 
-# Test both workspace members with each feature configuration.
+# Test all workspace members with each feature configuration.
 cargo build --locked --workspace
 cargo nextest run --locked --workspace $NEXTEST_PROFILE
 
@@ -57,7 +57,7 @@ cargo nextest run --locked --workspace $NEXTEST_PROFILE --features="${FEATURES[*
 cargo build --locked --workspace --release
 
 BIN_DIR="target/${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}release"
-for binary in pumas pumas-collector; do
+for binary in pumas pumas-collector pumas-prometheus; do
   case "${OSTYPE:-}" in
     msys*|cygwin*) binary="${binary}.exe" ;;
   esac

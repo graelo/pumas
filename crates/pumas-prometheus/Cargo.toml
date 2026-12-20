@@ -1,0 +1,13 @@
+[package]
+name = "pumas-prometheus"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "Serve Pumas JSONL samples as Prometheus metrics."
+
+[dependencies]
+clap = { version = "4.2.1", features = ["derive"] }
+pumas-collector = { path = "../pumas-collector", version = "0.1.0" }
+tiny_http = "0.12"

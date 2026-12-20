@@ -300,6 +300,57 @@ go to stderr. Each line is a separate record: use the
 [full schema](schema/schema-full.json) for extended output. The
 [schema directory](./schema) also has example records.
 
+### Prometheus export
+
+Build and install the exporter from this repository:
+
+```sh
+cargo install --locked --path crates/pumas-prometheus
+```
+
+Pipe the collector into the exporter. Only the collector needs `sudo`:
+
+```sh
+sudo pumas-collector | pumas-prometheus
+```
+
+Scrape `http://127.0.0.1:9811/metrics`, or check it in another terminal:
+
+```sh
+curl -fsS http://127.0.0.1:9811/metrics
+```
+
+For Prometheus on the same host, add a scrape job:
+
+```yaml
+scrape_configs:
+  - job_name: pumas
+    static_configs:
+      - targets: ["127.0.0.1:9811"]
+```
+
+Both legacy and full JSON Lines work. Each record replaces the entire previous
+snapshot; Prometheus keeps the history. The endpoint returns HTTP 503 before
+the first valid sample and once the latest sample is five seconds old. Use
+`--stale-after SECONDS` if you sample less frequently. Invalid records are
+skipped, records are limited to 1 MiB per line, and the server exits when stdin
+closes. `--listen IP:PORT` overrides the loopback address. A non-loopback bind
+exposes telemetry to any client that can reach it; there is no authentication
+or TLS.
+
+The endpoint exports these gauges:
+
+- `pumas_cpu_active_ratio` and `pumas_cpu_frequency_hertz` per core, labeled
+  with `core` (CPU ID), `cluster_type` (`efficiency`, `performance`, or
+  `super`), and `cluster` (zero-based index within that type).
+- `pumas_gpu_active_ratio` and `pumas_gpu_frequency_hertz` for the GPU.
+- `pumas_power_watts` by `domain` (`cpu`, `gpu`, `ane`, `package`). Package
+  power is a separate reading, not another component to sum.
+- `pumas_memory_used_bytes` and `pumas_memory_total_bytes` by `kind`
+  (`ram` or `swap`). Detailed `vm_stat` records are not exposed.
+- `pumas_thermal_pressure` by `level` (`nominal`, `light`, `moderate`, `heavy`,
+  `critical`, or `unknown`). The active level is 1 and all others are 0.
+
 ### Quick Launch
 
 Some users reported they want a shorter way to launch Pumas. A quick way to do

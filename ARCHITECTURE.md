@@ -13,11 +13,14 @@ metrics. The terminal UI uses [`iocraft`](https://crates.io/crates/iocraft).
 - **`pumas`** (root package) contains the `pumas` binary and its CLI, library
   entry points, and TUI. It owns the terminal, runtime, thread and channel
   lifetimes, and all display state, including history and peaks.
+- **`pumas-prometheus`** (`crates/pumas-prometheus/`) reads JSONL from stdin
+  and serves the latest valid sample at `GET /metrics`. It never collects
+  samples itself. Its HTTP dependency is isolated from the other packages.
 
 The workspace shares a lockfile and target directory. Publish
-`pumas-collector` before `pumas`: the local path resolves workspace builds,
-while the versioned registry dependency lets users `cargo install pumas`.
-The two binaries can be installed independently.
+`pumas-collector` before its consumers: local paths resolve workspace builds,
+while versioned dependencies allow registry installs. The binaries can be
+installed independently.
 
 ## Data flow
 
@@ -45,6 +48,12 @@ Collector::discover → Collector::stream_jsonl → one owned JSONL line per sam
   `--include-vm-stat` opts into the same full records used by the standalone
   binary and the TUI. No UI starts in either stdout mode, and diagnostics go
   to stderr.
+- `pumas-prometheus` decodes the collector pipe on a separate thread from its
+  HTTP server. The reader formats each valid sample and atomically replaces
+  one cached response; a scrape takes a reference to it without waiting for
+  stdin. Freshness uses monotonic time since receipt. The server returns 503
+  when there is no fresh sample and exits on stdin EOF. Only the producer in
+  the pipe needs root privileges.
 - In TUI mode the app runs the blocking collector on its own OS thread. The
   bounded channel transfers the full JSONL, not a render model. The TUI
   decodes it and updates history and session peaks from each sample before
