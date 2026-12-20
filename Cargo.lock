@@ -876,21 +876,29 @@ dependencies = [
 name = "pumas"
 version = "0.7.0"
 dependencies = [
- "assert_approx_eq",
  "clap",
  "clap_complete",
  "iocraft",
  "libc",
  "num-traits",
+ "pumas-collector",
+ "serde",
+ "si-scale",
+ "smol",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "pumas-collector"
+version = "0.1.0"
+dependencies = [
+ "assert_approx_eq",
  "plist",
  "serde",
  "serde_json",
- "si-scale",
- "smol",
  "sysinfo",
- "tempfile",
  "thiserror",
- "toml",
 ]
 
 [[package]]

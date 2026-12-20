@@ -3,12 +3,10 @@
 
 use std::{cmp::Reverse, ops::Range};
 
+use crate::ui::telemetry::frame::Thermals;
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::Thermals,
-    ui::{navigation::Tab, theme::Theme},
-};
+use crate::ui::{navigation::Tab, theme::Theme};
 
 /// One row of labels, one bottom rule.
 pub(crate) const TAB_BAR_ROWS: u16 = 2;

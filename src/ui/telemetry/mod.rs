@@ -1,181 +1,112 @@
-//! Backend collector thread + data plane.
-//!
-//! A single OS thread owns the `powermetrics` subprocess, the sysinfo merge and
-//! all signal [`history`], and ships an owned [`Frame`] per sample over a
-//! `smol::channel`. The frontend never drives the backend.
-//!
-//! The same streaming loop powers `run --json`: [`run_exporter`] prints one JSON
-//! line per sample instead of building a `Frame`, byte-identical to the previous
-//! implementation.
+//! Decode streaming measurements and prepare dashboard presentation.
 
 pub(crate) mod frame;
-pub(crate) mod history;
+mod history;
+mod metric_key;
+mod units;
 
-use std::{
-    collections::HashMap,
-    io::{BufRead, BufReader, Read},
-    ops::ControlFlow,
-    process::{self, Stdio},
-    time::Duration,
+#[cfg(test)]
+mod tests;
+
+use std::pin::Pin;
+
+use pumas_collector::{
+    Sample, SocInfo, VmStats,
+    metrics::{ClusterMetrics, CpuMetrics, DvfmState, MemoryMetrics, Metrics},
 };
-
-use smol::channel::Sender;
+use smol::stream::{Stream, StreamExt};
 
 use crate::{
     Result,
-    config::RunConfig,
-    error::Error as CrateError,
-    metric_key::{ClusterId, MetricKey},
-    metrics::{ClusterMetrics, CpuMetrics, Metrics},
-    modules::{powermetrics, soc::SocInfo, sysinfo, vm_stat::VmStats},
-    units,
+    ui::session::{Session, render_header, render_soc_rows},
 };
-
-use history::{History, HistoryExt};
 
 use frame::ColorRole::{Accent, Default as Def, GaugeFg, HistoryFg};
 use frame::{
     CpuCluster, CpuFrame, CpuRow, Frame, FreqTable, GpuFrame, MemLine, MemSpan, MemoryFrame, Meter,
     OverviewFrame, SparkText, Thermals,
 };
+use history::{History, HistoryExt};
+use metric_key::{ClusterId, MetricKey};
 
-/// Overshoot keeping sparkline bars from touching the gauge above
-///. Applied everywhere except the Overview Package block.
+/// Overshoot keeping sparkline bars from touching the gauge above.
+/// Applied everywhere except the Overview Package block.
 const SPARKLINE_MAX_OVERSHOOT: f32 = 1.05;
 
 /// Fixed sparkline window (in samples) for the per-core CPU/GPU rows.
 const HISTORY_LENGTH: usize = 8;
 
-// ─── Public entry points ────────────────────────────────────────────────────
-
-/// Run the collector loop, shipping one [`Frame`] per sample over `tx`.
-///
-/// Owns the `History`. On send error (the UI is gone) the powermetrics
-/// subprocess is killed and the loop returns.
-pub(crate) fn run_collector(soc: SocInfo, run_config: RunConfig, tx: Sender<Frame>) -> Result<()> {
-    let tick_rate = Duration::from_millis(u64::from(run_config.sample_rate_ms));
-    let history_size = run_config.history_size;
-    let mut history: History = HashMap::new();
-
-    stream(tick_rate, |metrics| {
-        update_history(&mut history, &soc, history_size, metrics);
-        let frame = build_frame(metrics, &soc, &history);
-        if tx.send_blocking(frame).is_err() {
-            // UI dropped the receiver: stop streaming.
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    })
+pub(crate) struct DisplaySample {
+    pub frame: Frame,
+    /// Present only on the first successful sample.
+    pub session: Option<Session>,
 }
 
-/// Run the JSON exporter loop: one `{"soc":…,"metrics":…}` line per sample.
-pub(crate) fn run_exporter(soc: SocInfo, run_config: RunConfig) -> Result<()> {
-    let tick_rate = Duration::from_millis(u64::from(run_config.sample_rate_ms));
-    stream(tick_rate, |metrics| {
-        println!("{}", export_line(&soc, metrics));
-        ControlFlow::Continue(())
-    })
+pub(crate) type DisplayStream = Pin<Box<dyn Stream<Item = Result<DisplaySample>> + Send + Sync>>;
+
+/// Decode every line and update history before the app schedules a repaint.
+pub(crate) fn from_jsonl(
+    lines: impl Stream<Item = String> + Send + Sync + 'static,
+    history_size: usize,
+) -> DisplayStream {
+    let mut history = History::new();
+    let mut first = true;
+    Box::pin(lines.map(move |line| {
+        let sample = Sample::from_jsonl(&line)?;
+        update_history(&mut history, &sample.soc, history_size, &sample.metrics);
+        let session = std::mem::take(&mut first).then(|| Session {
+            header: render_header(&sample.soc),
+            soc_rows: render_soc_rows(&sample.soc),
+        });
+        Ok(DisplaySample {
+            frame: build_frame(&sample, &history),
+            session,
+        })
+    }))
 }
 
-/// Serialize one sample exactly as `run --json` prints it (Display of the
-/// compact `serde_json::Value`).
-fn export_line(soc: &SocInfo, metrics: &Metrics) -> String {
-    serde_json::json!({ "soc": soc, "metrics": metrics }).to_string()
-}
-
-// ─── powermetrics streaming ─────────────────────────────────────────────────
-
-/// Stream metrics from `powermetrics`, invoking `on_sample` for each completed
-/// sample. Ported from the former `monitor::stream_metrics`; the only change is
-/// the per-sample callback in place of channel sends.
-///
-/// Powermetrics outputs plist messages; we fix them up and parse, then merge in
-/// the sysinfo CPU/memory data (more accurate per-core usage on M2).
-fn stream<F>(tick_rate: Duration, mut on_sample: F) -> Result<()>
-where
-    F: FnMut(&Metrics) -> ControlFlow<()>,
-{
-    let sample_rate_ms = format!("{}", tick_rate.as_millis());
-
-    let binary = "/usr/bin/powermetrics";
-    let args = vec![
-        "--sample-rate",
-        sample_rate_ms.as_str(),
-        "--samplers",
-        "cpu_power,gpu_power,thermal",
-        "-f",
-        "plist",
-    ];
-
-    let mut cmd = process::Command::new(binary)
-        .args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(CrateError::PowermetricsSpawn)?;
-
-    let stdout = cmd.stdout.as_mut().ok_or(CrateError::PowermetricsStdout)?;
-    let stdout_reader = BufReader::new(stdout);
-    let stdout_lines = stdout_reader.lines();
-
-    let mut buffer = powermetrics::Buffer::new();
-    let mut system_state = sysinfo::SystemState::new();
-
-    for line in stdout_lines.map_while(std::result::Result::<String, std::io::Error>::ok) {
-        if line != "</plist>" {
-            buffer.append_line(line);
-        } else {
-            buffer.append_last_line(line);
-            let text = buffer.finalize();
-
-            let power_metrics = match Metrics::from_bytes(text.as_bytes()) {
-                Ok(metrics) => metrics,
-                Err(err) => {
-                    eprintln!("{err}");
-                    cmd.kill().map_err(CrateError::PowermetricsKill)?;
-                    break;
-                }
-            };
-
-            let sysinfo_metrics = system_state.latest_metrics();
-
-            let metrics = match power_metrics.merge_sysinfo_metrics(sysinfo_metrics) {
-                Ok(metrics) => metrics,
-                Err(err) => {
-                    eprintln!("{err}");
-                    cmd.kill().map_err(CrateError::PowermetricsKill)?;
-                    break;
-                }
-            };
-
-            if on_sample(&metrics).is_break() {
-                cmd.kill().map_err(CrateError::PowermetricsKill)?;
-                break;
-            }
-        }
+fn cluster_active_ratio(cluster: &ClusterMetrics) -> f32 {
+    if cluster.cpus.is_empty() {
+        return 0.0;
     }
-
-    let status = cmd.wait()?;
-    if !status.success() && status.code().is_some() {
-        let mut err_msg = String::new();
-        if let Some(mut stderr) = cmd.stderr.take() {
-            stderr.read_to_string(&mut err_msg).ok();
-        }
-        return Err(CrateError::PowermetricsNonZeroExit(
-            status,
-            err_msg.trim().to_string(),
-        ));
-    }
-
-    Ok(())
+    cluster
+        .cpus
+        .iter()
+        .map(|cpu| cpu.active_ratio as f32)
+        .sum::<f32>()
+        / cluster.cpus.len() as f32
 }
 
-// ─── History (ported from app::update_history) ──────────────────────────────
+fn freq_ratio(freq_mhz: f64, states: &[DvfmState]) -> f64 {
+    let freqs = states.iter().map(|state| state.freq_mhz);
+    let Some(min) = freqs.clone().min() else {
+        return 0.0;
+    };
+    let max = freqs.max().unwrap_or(min);
+    let min = f64::from(min);
+    let max = f64::from(max);
+    ((freq_mhz - min).max(0.0) / (max - min).max(1.0)).clamp(0.0, 1.0)
+}
+
+fn ram_usage_ratio(mem: &MemoryMetrics) -> f64 {
+    if mem.ram_total == 0 {
+        return 0.0;
+    }
+    (mem.ram_used as f64 / mem.ram_total as f64).min(1.0)
+}
+
+fn swap_usage_ratio(mem: &MemoryMetrics) -> f64 {
+    if mem.swap_total == 0 {
+        return 0.0;
+    }
+    mem.swap_used as f64 / mem.swap_total as f64
+}
+
+// ─── Display history ─────────────────────────────────────────────────────────
 
 /// Push the current sample into every signal, creating signals on first sight.
 /// Power signals scale to the SoC ceilings; memory to the reported totals; all
-/// others to 100%. Ported verbatim from `app::update_history`.
+/// others to 100%.
 fn update_history(history: &mut History, soc: &SocInfo, history_size: usize, metrics: &Metrics) {
     use history::Signal;
 
@@ -185,7 +116,7 @@ fn update_history(history: &mut History, soc: &SocInfo, history_size: usize, met
         history
             .entry(key)
             .or_insert(Signal::with_capacity(history_size, 100.0))
-            .push(100.0 * e_cluster.active_ratio());
+            .push(100.0 * cluster_active_ratio(e_cluster));
 
         for cpu in &e_cluster.cpus {
             push_cpu(history, history_size, cpu);
@@ -197,7 +128,7 @@ fn update_history(history: &mut History, soc: &SocInfo, history_size: usize, met
         history
             .entry(key)
             .or_insert(Signal::with_capacity(history_size, 100.0))
-            .push(100.0 * p_cluster.active_ratio());
+            .push(100.0 * cluster_active_ratio(p_cluster));
 
         for cpu in &p_cluster.cpus {
             push_cpu(history, history_size, cpu);
@@ -209,7 +140,7 @@ fn update_history(history: &mut History, soc: &SocInfo, history_size: usize, met
         history
             .entry(key)
             .or_insert(Signal::with_capacity(history_size, 100.0))
-            .push(100.0 * s_cluster.active_ratio());
+            .push(100.0 * cluster_active_ratio(s_cluster));
 
         for cpu in &s_cluster.cpus {
             push_cpu(history, history_size, cpu);
@@ -224,7 +155,7 @@ fn update_history(history: &mut History, soc: &SocInfo, history_size: usize, met
     history
         .entry(MetricKey::GpuFreqPercent)
         .or_insert(Signal::with_capacity(history_size, 100.0))
-        .push(100.0 * metrics.gpu.freq_ratio() as f32);
+        .push(100.0 * freq_ratio(metrics.gpu.freq_mhz, &metrics.gpu.dvfm_states) as f32);
 
     history
         .entry(MetricKey::AneActivePercent)
@@ -285,21 +216,20 @@ fn push_cpu(history: &mut History, history_size: usize, cpu: &CpuMetrics) {
     history
         .entry(MetricKey::CpuFreqPercent(cpu.id))
         .or_insert(Signal::with_capacity(history_size, 100.0))
-        .push(100.0 * cpu.freq_ratio() as f32);
+        .push(100.0 * freq_ratio(cpu.freq_mhz, &cpu.dvfm_states) as f32);
 }
 
 // ─── Frame builder ──────────────────────────────────────────────────────────
 
-/// Build an owned [`Frame`] from the current `Metrics` + signal history. Every
-/// title/label string is formatted here (reusing [`units`]); the frontend does
-/// no formatting.
-fn build_frame(metrics: &Metrics, soc: &SocInfo, history: &History) -> Frame {
+/// Prepare the latest reading and history for the dashboard's tab views.
+fn build_frame(sample: &Sample, history: &History) -> Frame {
+    let metrics = &sample.metrics;
     Frame {
         thermals: build_thermals(metrics),
-        overview: build_overview(metrics, soc, history),
+        overview: build_overview(metrics, &sample.soc, history),
         cpu: build_cpu(metrics, history),
         gpu: build_gpu(metrics, history),
-        memory: build_memory(metrics),
+        memory: build_memory(metrics, sample.vm_stat.as_ref()),
     }
 }
 
@@ -387,7 +317,7 @@ fn build_overview(metrics: &Metrics, soc: &SocInfo, history: &History) -> Overvi
     // Memory & swap.
     let mem = &metrics.memory;
     let ram_sig = history.get_or_default(&MetricKey::RamUsageBytes);
-    let ram_ratio = mem.ram_usage_ratio();
+    let ram_ratio = ram_usage_ratio(mem);
     let ram = Meter {
         title: format!(
             "Memory Used: {} = {} / {} (peak: {} = {})",
@@ -403,7 +333,7 @@ fn build_overview(metrics: &Metrics, soc: &SocInfo, history: &History) -> Overvi
     };
 
     let swap_sig = history.get_or_default(&MetricKey::SwapUsageBytes);
-    let swap_ratio = mem.swap_usage_ratio();
+    let swap_ratio = swap_usage_ratio(mem);
     let swap = Meter {
         title: format!(
             "SWAP: {} = {} / {} (peak: {})",
@@ -446,11 +376,11 @@ fn cluster_meter(cluster: &ClusterMetrics, id: ClusterId, history: &History) -> 
         title: format!(
             "{}: {} @ {} (peak: {})",
             cluster.name,
-            units::percent1(cluster.active_ratio() * 100.0),
+            units::percent1(cluster_active_ratio(cluster) * 100.0),
             units::mhz(cluster.freq_mhz),
             units::percent1(sig.peak)
         ),
-        ratio: cluster.active_ratio() as f64,
+        ratio: cluster_active_ratio(cluster) as f64,
         spark: sig.as_slice().to_vec(),
         spark_max: (SPARKLINE_MAX_OVERSHOOT * sig.max) as u64,
     }
@@ -495,8 +425,11 @@ fn cpu_row(cpu: &CpuMetrics, history: &History) -> CpuRow {
         act_spark: act.as_slice_last_n(HISTORY_LENGTH).to_vec(),
         act_spark_max: (SPARKLINE_MAX_OVERSHOOT * act.max) as u64,
         freq_value: units::mhz(cpu.freq_mhz),
-        freq_ratio: cpu.freq_ratio(),
-        freq_label: format!("{:3.0}%", cpu.freq_ratio() * 100.0),
+        freq_ratio: freq_ratio(cpu.freq_mhz, &cpu.dvfm_states),
+        freq_label: format!(
+            "{:3.0}%",
+            freq_ratio(cpu.freq_mhz, &cpu.dvfm_states) * 100.0
+        ),
         freq_spark: freq.as_slice_last_n(HISTORY_LENGTH).to_vec(),
         freq_spark_max: (SPARKLINE_MAX_OVERSHOOT * freq.max) as u64,
     }
@@ -531,10 +464,9 @@ fn first_cluster_freqs(clusters: &[ClusterMetrics]) -> String {
     clusters
         .first()
         .and_then(|c| c.cpus.first())
-        .map(|c| c.frequencies_mhz())
-        .unwrap_or_default()
-        .iter()
-        .map(|f| format!("{f:4}"))
+        .into_iter()
+        .flat_map(|cpu| &cpu.dvfm_states)
+        .map(|state| format!("{:4}", state.freq_mhz))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -546,9 +478,9 @@ fn build_gpu(metrics: &Metrics, history: &History) -> GpuFrame {
     let pow = history.get_or_default(&MetricKey::GpuPowerW);
 
     let gpu_freqs = gpu
-        .frequencies_mhz()
+        .dvfm_states
         .iter()
-        .map(|f| format!("{f:4}"))
+        .map(|state| format!("{:4}", state.freq_mhz))
         .collect::<Vec<_>>()
         .join(" ");
     let freq_table = FreqTable {
@@ -568,8 +500,11 @@ fn build_gpu(metrics: &Metrics, history: &History) -> GpuFrame {
         act_spark: act.as_slice_last_n(HISTORY_LENGTH).to_vec(),
         act_spark_max: (SPARKLINE_MAX_OVERSHOOT * act.max) as u64,
         freq_value: units::mhz(gpu.freq_mhz),
-        freq_ratio: gpu.freq_ratio(),
-        freq_label: format!("{:3.0}%", gpu.freq_ratio() * 100.0),
+        freq_ratio: freq_ratio(gpu.freq_mhz, &gpu.dvfm_states),
+        freq_label: format!(
+            "{:3.0}%",
+            freq_ratio(gpu.freq_mhz, &gpu.dvfm_states) * 100.0
+        ),
         freq_spark: freq.as_slice_last_n(HISTORY_LENGTH).to_vec(),
         freq_spark_max: (SPARKLINE_MAX_OVERSHOOT * freq.max) as u64,
         power_value: units::watts2(metrics.consumption.gpu_w),
@@ -584,11 +519,10 @@ fn build_gpu(metrics: &Metrics, history: &History) -> GpuFrame {
     }
 }
 
-/// Build the Memory tab lines. `vm_stat` is collected here, not on the UI
-/// thread.
-fn build_memory(metrics: &Metrics) -> MemoryFrame {
-    let vm_lines = match VmStats::collect() {
-        Ok(vm) => {
+/// Prepare the Memory tab from the numerical readings in the sample.
+fn build_memory(metrics: &Metrics, vm: Option<&VmStats>) -> MemoryFrame {
+    let vm_lines = match vm {
+        Some(vm) => {
             let page_to_gb =
                 |pages: u64| (pages * vm.page_size) as f64 / (1024.0 * 1024.0 * 1024.0);
             let total_gb = vm.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -638,7 +572,7 @@ fn build_memory(metrics: &Metrics) -> MemoryFrame {
                 ]),
             ]
         }
-        Err(_) => vec![
+        None => vec![
             line(vec![span("Failed to collect VM statistics", Def)]),
             line(vec![span("vm_stat command may not be available", Def)]),
         ],
@@ -651,10 +585,10 @@ fn build_memory(metrics: &Metrics) -> MemoryFrame {
             span(
                 format!(
                     "{} = {} / {} ({:.1}%)",
-                    units::percent1(mem.ram_usage_ratio() * 100.0),
+                    units::percent1(ram_usage_ratio(mem) * 100.0),
                     units::bibytes1(mem.ram_used as f64),
                     units::bibytes1(mem.ram_total as f64),
-                    mem.ram_usage_ratio() * 100.0
+                    ram_usage_ratio(mem) * 100.0
                 ),
                 Def,
             ),
@@ -664,7 +598,7 @@ fn build_memory(metrics: &Metrics) -> MemoryFrame {
             span(
                 format!(
                     "{} = {} / {}",
-                    units::percent1(mem.swap_usage_ratio() * 100.0),
+                    units::percent1(swap_usage_ratio(mem) * 100.0),
                     units::bibytes1(mem.swap_used as f64),
                     units::bibytes1(mem.swap_total as f64)
                 ),
@@ -700,103 +634,4 @@ fn line(spans: Vec<MemSpan>) -> MemLine {
 
 fn blank() -> MemLine {
     MemLine { spans: Vec::new() }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A synthetic SoC for deterministic Frame/JSON tests (no live `sysctl`).
-    fn test_soc() -> SocInfo {
-        SocInfo {
-            cpu_brand_name: "Apple M1".into(),
-            num_cpu_cores: 8,
-            num_efficiency_cores: 4,
-            num_performance_cores: 4,
-            num_gpu_cores: 8,
-            max_cpu_w: 20.0,
-            max_gpu_w: 20.0,
-            max_ane_w: 8.0,
-            max_package_w: 48.0,
-        }
-    }
-
-    fn m1_metrics() -> Metrics {
-        let content = std::fs::read_to_string("./tests/data/powermetrics-output-m1.xml")
-            .expect("read m1 fixture");
-        Metrics::from_bytes(content.as_bytes()).expect("parse m1 fixture")
-    }
-
-    /// The Frame builder formats the expected title strings and applies the
-    /// Package "no overshoot" exception.
-    #[test]
-    fn frame_titles_and_package_spark_max_rule() {
-        let soc = test_soc();
-        let metrics = m1_metrics();
-        let mut history: History = HashMap::new();
-        update_history(&mut history, &soc, 128, &metrics);
-
-        let frame = build_frame(&metrics, &soc, &history);
-
-        assert!(frame.overview.cpu_summary.starts_with(&format!(
-            "{} (peak: ",
-            units::watts2(metrics.consumption.cpu_w),
-        )));
-        assert!(frame.overview.gpu_summary.starts_with("GPU "));
-        assert!(frame.overview.memory_summary.starts_with("RAM "));
-
-        // First E-cluster meter title is the formatted cluster line.
-        let e0 = &frame.overview.e_meters[0];
-        assert!(e0.title.starts_with("E-Cluster: "), "got: {:?}", e0.title);
-        // Cluster signals scale to 100% with the 1.05 overshoot applied.
-        assert_eq!(e0.spark_max, (SPARKLINE_MAX_OVERSHOOT * 100.0_f32) as u64);
-        assert!(
-            e0.spark_max > 100,
-            "overshoot must lift the ceiling above max"
-        );
-
-        // Package uses NO overshoot: spark_max == signal.max == max_package_w.
-        assert_eq!(frame.overview.package.spark_max, soc.max_package_w as u64);
-        // And that is strictly below the overshoot value every other meter uses,
-        // proving the Package exception bites.
-        assert!(
-            frame.overview.package.spark_max
-                < (SPARKLINE_MAX_OVERSHOOT * soc.max_package_w as f32) as u64
-        );
-
-        // The freq line-gauge default label is built: MHz value + "{:3.0}%".
-        let cpu0 = &frame.cpu.clusters[0].cpus[0];
-        assert!(
-            cpu0.freq_value.ends_with("MHz"),
-            "got: {:?}",
-            cpu0.freq_value
-        );
-        assert_eq!(cpu0.freq_label, format!("{:3.0}%", cpu0.freq_ratio * 100.0));
-        assert_eq!(
-            frame.gpu.freq_label,
-            format!("{:3.0}%", frame.gpu.freq_ratio * 100.0)
-        );
-    }
-
-    /// `run --json` output is byte-identical to a committed golden line. Guards
-    /// the JSON serialization (field set/format) against drift. Uses the raw
-    /// powermetrics metrics (no live sysinfo merge) for determinism.
-    #[test]
-    fn json_export_line_matches_golden() {
-        let soc = test_soc();
-        let metrics = m1_metrics();
-        let actual = export_line(&soc, &metrics);
-
-        let path = format!(
-            "{}/tests/snapshots/json_export_m1.golden",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
-            std::fs::write(&path, &actual).expect("write golden");
-            return;
-        }
-        let expected = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read golden {path}: {e} (run with UPDATE_SNAPSHOTS=1)"));
-        assert_eq!(actual, expected.trim_end_matches('\n'), "JSON export drift");
-    }
 }

@@ -2,19 +2,17 @@
 //!
 //! One foldable panel containing a two-column table with a fixed-width label
 //! and a bold value. The rows are session-static —
-//! built once by [`render_soc_rows`](crate::backend::frame::render_soc_rows) and
+//! built once by [`render_soc_rows`](crate::ui::session::render_soc_rows) and
 //! threaded through as a one-time prop, not per-frame.
 
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::SocRows,
-    ui::{
-        components::panel::{DetailStack, PanelStyle},
-        panel_state::TabPanels,
-        theme::Theme,
-        views::two_col_row,
-    },
+use crate::ui::{
+    components::panel::{DetailStack, PanelStyle},
+    panel_state::TabPanels,
+    session::SocRows,
+    theme::Theme,
+    views::two_col_row,
 };
 
 /// SoC table label column width (20 columns).

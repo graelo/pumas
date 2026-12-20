@@ -38,32 +38,31 @@ fi
 
 set -x
 
-# test the default
-cargo build --locked
-cargo nextest run --locked $NEXTEST_PROFILE
+# Test both workspace members with each feature configuration.
+cargo build --locked --workspace
+cargo nextest run --locked --workspace $NEXTEST_PROFILE
 
-# test --no-default-features
-cargo build --locked --no-default-features
-cargo nextest run --locked $NEXTEST_PROFILE --no-default-features
+cargo build --locked --workspace --no-default-features
+cargo nextest run --locked --workspace $NEXTEST_PROFILE --no-default-features
 
-# test each feature in isolation
 for feature in "${FEATURES[@]}"; do
-  cargo build --locked --no-default-features --features="$feature"
-  cargo nextest run --locked $NEXTEST_PROFILE --no-default-features --features="$feature"
+  cargo build --locked --workspace --no-default-features --features="$feature"
+  cargo nextest run --locked --workspace $NEXTEST_PROFILE --no-default-features --features="$feature"
 done
 
-# test all features combined
-cargo build --locked --features="${FEATURES[*]}"
-cargo nextest run --locked $NEXTEST_PROFILE --features="${FEATURES[*]}"
+cargo build --locked --workspace --features="${FEATURES[*]}"
+cargo nextest run --locked --workspace $NEXTEST_PROFILE --features="${FEATURES[*]}"
 
-# CLI smoke test (release binary, target-aware path)
-cargo build --locked --release
+# CLI smoke tests (release binaries, target-aware path)
+cargo build --locked --workspace --release
 
-BIN="target/${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}release/pumas"
-case "${OSTYPE:-}" in
-  msys*|cygwin*) BIN="${BIN}.exe" ;;
-esac
-"${BIN}" --help
+BIN_DIR="target/${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}release"
+for binary in pumas pumas-collector; do
+  case "${OSTYPE:-}" in
+    msys*|cygwin*) binary="${binary}.exe" ;;
+  esac
+  "${BIN_DIR}/${binary}" --help
+done
 
 # doc tests (not supported by nextest)
-cargo test --locked --doc
+cargo test --locked --workspace --doc

@@ -72,10 +72,19 @@ pub(super) enum Command {
     ToggleAllHistories,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Navigation {
     pub(super) tab: Tab,
     pub(super) on_tab_bar: bool,
+}
+
+impl Default for Navigation {
+    fn default() -> Self {
+        Self {
+            tab: Tab::Overview,
+            on_tab_bar: true,
+        }
+    }
 }
 
 impl Navigation {
@@ -144,10 +153,10 @@ mod tests {
 
     #[test]
     fn arrow_repeats_navigate_without_repeating_fold_actions() {
-        let pane = Navigation::default();
-        let bar = Navigation {
-            on_tab_bar: true,
-            ..pane
+        let bar = Navigation::default();
+        let pane = Navigation {
+            on_tab_bar: false,
+            ..bar
         };
         let right = |kind| KeyEvent::new(kind, KeyCode::Right);
         assert_eq!(pane.command(&right(KeyEventKind::Repeat), 20), None);

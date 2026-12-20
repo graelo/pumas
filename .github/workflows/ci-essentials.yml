@@ -52,7 +52,7 @@ jobs:
 
       - name: Quality – cargo clippy
         run: |
-          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Install convco
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
@@ -67,10 +67,10 @@ jobs:
           convco check -c .convco
 
       - name: Build (dev)
-        run: cargo build --locked --all-features
+        run: cargo build --locked --workspace --all-features
 
       - name: Build (release)
-        run: cargo build --locked --all-features --release
+        run: cargo build --locked --workspace --all-features --release
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
@@ -99,7 +99,7 @@ jobs:
         with:
           filters: |
             cargo_lock:
-              - 'Cargo.toml'
+              - '**/Cargo.toml'
               - 'Cargo.lock'
             workflows:
               - '.github/workflows/**'

@@ -8,13 +8,17 @@ use smol::{
     stream::{Stream, StreamExt},
 };
 
-use crate::backend::frame::{Frame, RenderedHeader, Thermals};
 use crate::ui::app_root::PumasApp;
 use crate::ui::layout::OverviewLayout;
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::panel_state::TabPanels;
+use crate::ui::session::{RenderedHeader, Session};
 use crate::ui::settings::StartupSettings;
 use crate::ui::snapshot::render_to_text;
+use crate::ui::telemetry::{
+    self, DisplaySample, DisplayStream,
+    frame::{Frame, Thermals},
+};
 use crate::ui::theme::Theme;
 use crate::ui::views::{cpu::cpu, gpu::gpu, memory::memory, overview::overview, soc::soc};
 
@@ -59,18 +63,38 @@ fn dashboard(
     settings: Option<StartupSettings>,
 ) -> (DashboardInput, AnyElement<'static>, MockTerminalConfig) {
     let (frames, rx) = smol::channel::unbounded();
+    frames.try_send(frame).unwrap();
+    let mut session = Some(Session {
+        header: RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        },
+        soc_rows: soc_fixture(),
+    });
+    let samples = Box::pin(rx.map(move |frame| {
+        Ok(DisplaySample {
+            frame,
+            session: session.take(),
+        })
+    }));
+    let (events, app, terminal) = mock_dashboard(samples, settings);
+    (DashboardInput { frames, events }, app, terminal)
+}
+
+fn mock_dashboard(
+    samples: DisplayStream,
+    settings: Option<StartupSettings>,
+) -> (
+    Sender<TerminalEvent>,
+    AnyElement<'static>,
+    MockTerminalConfig,
+) {
     let (events, event_rx) = smol::channel::unbounded();
-    let input = DashboardInput { frames, events };
-    input.sample(frame);
-    let header = RenderedHeader {
-        program_name: "Pumas fixture".into(),
-        ..Default::default()
-    };
     let app = element! {
-        PumasApp(rx: Some(rx), header: Some(header), soc_rows: Some(soc_fixture()), settings, theme: Theme::default())
+        PumasApp(samples: Some(samples), settings, theme: Theme::default())
     }
     .into_any();
-    (input, app, MockTerminalConfig::with_events(event_rx))
+    (events, app, MockTerminalConfig::with_events(event_rx))
 }
 
 /// The mock terminal can emit an intermediate canvas before its layout is
@@ -112,6 +136,36 @@ async fn body_matches(
         panic!("expected a {viewport}-row viewport at offset {offset} with hint {hint:?}");
     })
     .await;
+}
+
+#[test]
+fn full_jsonl_drives_the_live_dashboard() {
+    smol::block_on(async {
+        let (tx, rx) = smol::channel::unbounded();
+        let sample = pumas_collector::Sample::from_jsonl(include_str!(
+            "../../../../schema/sample-output-full.json"
+        ))
+        .unwrap();
+        tx.try_send(sample.to_jsonl()).unwrap();
+
+        let (events, mut app, terminal) = mock_dashboard(telemetry::from_jsonl(rx, 128), None);
+        let mut frames = app.mock_terminal_render_loop(terminal);
+        events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
+        let overview = wait_for_text(&mut frames, "3.75 W (peak: 3.75 W)").await;
+        assert!(overview.lines().next().unwrap().contains("Apple M1"));
+
+        for _ in 0..3 {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(
+                    KeyEventKind::Press,
+                    KeyCode::Right,
+                )))
+                .unwrap();
+        }
+        let memory = wait_for_text(&mut frames, "Physical Memory Total:").await;
+        assert!(memory.contains("5.50 GB"));
+        drop(tx);
+    });
 }
 
 #[test]
@@ -189,7 +243,6 @@ fn resize_and_scroll_tab_bodies() {
 
         // Tabs keep separate offsets. Paging goes through a tall CPU panel,
         // not just between panels, and can reach the last line of the table.
-        input.key(KeyCode::Up);
         input.key(KeyCode::Right);
         body_matches(&mut frames, &cpu_body, 10, 0, "↓ more").await;
         input.key(KeyCode::PageDown);
@@ -231,6 +284,7 @@ fn overview_panel_controls_and_offscreen_focus() {
 
         input.resize(120, 31);
         body_matches(&mut frames, &rendered(28, ui), 28, 0, "").await;
+        input.key(KeyCode::Down);
         input.key(KeyCode::Char('j'));
         ui.focus = OverviewPanel::GpuAne;
         body_matches(&mut frames, &rendered(28, ui), 28, 0, "").await;
@@ -371,7 +425,17 @@ fn arrow_navigation_moves_one_cursor_between_the_tab_bar_and_panes() {
 
         let rows = 28;
         input.resize(120, 31);
-        focus_matches(&mut frames, "CPU Clusters").await;
+        focus_matches(&mut frames, "Overview").await;
+
+        // Arrow navigation starts on the tab bar rather than the first panel.
+        for (code, expected) in [
+            (KeyCode::Right, "CPU"),
+            (KeyCode::Left, "Overview"),
+            (KeyCode::Down, "CPU Clusters"),
+        ] {
+            input.key(code);
+            focus_matches(&mut frames, expected).await;
+        }
 
         let mut ui = OverviewUi::default();
         // Tab and BackTab are no longer shortcuts. The next arrow still acts
@@ -430,14 +494,8 @@ fn detail_focus_and_fold_action_follow_the_remaining_panes() {
         let (input, mut app, terminal) = dashboard(frame.clone(), None);
         let mut frames = app.mock_terminal_render_loop(terminal);
         input.resize(120, 43);
-        focus_matches(&mut frames, "CPU Clusters").await;
-        for code in [
-            KeyCode::Up,
-            KeyCode::Right,
-            KeyCode::Down,
-            KeyCode::Down,
-            KeyCode::Down,
-        ] {
+        focus_matches(&mut frames, "Overview").await;
+        for code in [KeyCode::Right, KeyCode::Down, KeyCode::Down, KeyCode::Down] {
             input.key(code);
         }
         focus_matches(&mut frames, "S-Cluster").await;
@@ -477,6 +535,8 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
         let mut frames = app.mock_terminal_render_loop(terminal);
         input.resize(120, 31);
         body_matches(&mut frames, &normal, 28, 0, "").await;
+        input.key(KeyCode::Down);
+        focus_matches(&mut frames, "CPU Clusters").await;
 
         input.key(KeyCode::Char('?'));
         let help = wait_for_text(&mut frames, "Shortcuts · press any key to close").await;
@@ -560,7 +620,7 @@ fn detail_tabs_share_folding_and_global_spacing() {
         let cpu_at = |state: &TabPanels, spaced| {
             render_to_text(cpu(&frame.cpu, 120, theme, state, panel_style(spaced)), 120)
         };
-        for code in [KeyCode::Up, KeyCode::Right, KeyCode::Down] {
+        for code in [KeyCode::Right, KeyCode::Down] {
             input.key(code);
         }
         body_matches(&mut frames, &cpu_at(&cpu_state, true), rows, 0, "").await;
@@ -664,7 +724,8 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
             dashboard(frame.clone(), Some(StartupSettings::at_path(path.clone())));
         let mut frames = app.mock_terminal_render_loop(terminal);
         input.resize(120, 43);
-        wait_for_text(&mut frames, "CPU Clusters  ").await;
+        focus_matches(&mut frames, "Overview").await;
+        input.key(KeyCode::Down);
         input.key(KeyCode::Char('z'));
         input.key(KeyCode::Left);
         input.key(KeyCode::Char('Z'));
@@ -727,9 +788,7 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
             120,
         );
         body_matches(&mut frames, &restored, rows, 0, "").await;
-        for code in [KeyCode::Up, KeyCode::Right] {
-            input.key(code);
-        }
+        input.key(KeyCode::Right);
         let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, panel_style(true)), 120);
         body_matches(&mut frames, &restored, rows, 0, "").await;
         // Entering the body focuses P0. Folding it leaves both panels folded.

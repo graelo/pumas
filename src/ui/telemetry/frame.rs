@@ -1,16 +1,4 @@
-//! The `Frame` data-plane contract.
-//!
-//! A `Frame` is one owned, `Clone` snapshot the collector ships to the frontend
-//! per sample. It carries everything the UI needs **already prepared**: every
-//! string is pre-formatted (via [`crate::units`]) and every sparkline slice +
-//! scaling factor is pre-computed. The frontend pairs/lays-out but does no
-//! history math and no string formatting.
-//!
-//! Widths/heights are deliberately absent — those are a frontend concern
-//!. The sparkline `spark` vectors carry data only; the view
-//! trims/scales to its allocated geometry.
-
-use crate::{modules::soc::SocInfo, units};
+//! Private render model for one dashboard update.
 
 /// A gauge + its sparkline, fully prepared.
 ///
@@ -193,8 +181,7 @@ pub(crate) struct MemLine {
     pub spans: Vec<MemSpan>,
 }
 
-/// The Memory tab snapshot. `vm_stat` is collected in the backend, so the
-/// lines arrive pre-formatted and pre-colored.
+/// Memory tab lines formatted from a decoded sample, with theme color roles.
 #[derive(Clone)]
 pub(crate) struct MemoryFrame {
     /// Activity-Monitor-compatible VM statistics block.
@@ -203,9 +190,7 @@ pub(crate) struct MemoryFrame {
     pub sysinfo_lines: Vec<MemLine>,
 }
 
-/// One owned, `Clone` snapshot shipped per sample. SoC info and the header are
-/// session-static and intentionally **not** carried here (see
-/// [`RenderedHeader`] / [`render_soc_rows`]).
+/// One owned display frame per sample, excluding session-static machine information.
 #[derive(Clone)]
 pub(crate) struct Frame {
     /// Live thermal pressure displayed in the tab bar.
@@ -218,56 +203,4 @@ pub(crate) struct Frame {
     pub gpu: GpuFrame,
     /// Memory tab.
     pub memory: MemoryFrame,
-}
-
-/// Session-static title-bar strings (built once, never per-frame).
-#[derive(Clone, Default)]
-pub(crate) struct RenderedHeader {
-    /// Left side, `"Pumas v{version}"`.
-    pub program_name: String,
-    /// Right side, `" {brand} (cores: {E}E+{P}P+{GPU}GPU) "`.
-    pub machine_desc: String,
-}
-
-/// Build the session-static header from the SoC info.
-pub(crate) fn render_header(soc: &SocInfo) -> RenderedHeader {
-    RenderedHeader {
-        program_name: format!("Pumas v{}", env!("CARGO_PKG_VERSION")),
-        machine_desc: format!(
-            " {} (cores: {}E+{}P+{}GPU) ",
-            soc.cpu_brand_name,
-            soc.num_efficiency_cores,
-            soc.num_performance_cores,
-            soc.num_gpu_cores
-        ),
-    }
-}
-
-/// Session-static SoC tab rows (built once).
-#[derive(Clone, Default)]
-pub(crate) struct SocRows {
-    /// `(left_label, right_value)` rows; right value rendered bold.
-    pub rows: Vec<(String, String)>,
-}
-
-/// Build the SoC tab rows from the SoC info.
-pub(crate) fn render_soc_rows(soc: &SocInfo) -> SocRows {
-    SocRows {
-        rows: vec![
-            ("SoC brand name:".into(), soc.cpu_brand_name.clone()),
-            ("CPU cores:".into(), format!("{}", soc.num_cpu_cores)),
-            (
-                "- Efficiency cores:".into(),
-                format!("{}", soc.num_efficiency_cores),
-            ),
-            (
-                "- Performance cores:".into(),
-                format!("{}", soc.num_performance_cores),
-            ),
-            ("GPU cores:".into(), format!("{}", soc.num_gpu_cores)),
-            ("Max CPU power:".into(), units::watts(soc.max_cpu_w)),
-            ("Max GPU power:".into(), units::watts(soc.max_gpu_w)),
-            ("Max ANE power:".into(), units::watts(soc.max_ane_w)),
-        ],
-    }
 }

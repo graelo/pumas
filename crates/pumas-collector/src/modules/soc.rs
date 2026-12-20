@@ -3,36 +3,37 @@
 use std::process;
 
 use crate::{Result, error::Error};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize)]
-pub(crate) struct SocInfo {
+/// Machine topology and approximate power ceilings discovered at startup.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct SocInfo {
     /// Brand name of the CPU, e.g. "Apple M1".
-    pub(crate) cpu_brand_name: String,
+    pub cpu_brand_name: String,
 
     /// Number of CPU cores.
-    pub(crate) num_cpu_cores: u16,
+    pub num_cpu_cores: u16,
 
     /// Number of Efficiency cores.
-    pub(crate) num_efficiency_cores: u16,
+    pub num_efficiency_cores: u16,
 
     /// Number of Performance cores.
-    pub(crate) num_performance_cores: u16,
+    pub num_performance_cores: u16,
 
     /// Number of GPU cores.
-    pub(crate) num_gpu_cores: u16,
+    pub num_gpu_cores: u16,
 
     /// Maximum CPU power consumption.
-    pub(crate) max_cpu_w: f64,
+    pub max_cpu_w: f64,
 
     /// Maximum GPU power consumption.
-    pub(crate) max_gpu_w: f64,
+    pub max_gpu_w: f64,
 
     /// Maximum ANE power consumption.
-    pub(crate) max_ane_w: f64,
+    pub max_ane_w: f64,
 
     /// Max Package power consumption.
-    pub(crate) max_package_w: f64,
+    pub max_package_w: f64,
 }
 
 impl SocInfo {

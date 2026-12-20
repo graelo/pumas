@@ -23,7 +23,7 @@ fmt:  ## rustfmt --check (no changes)
 	cargo fmt --all -- --check
 
 lint:  ## clippy with warnings denied
-	cargo clippy --locked --all-targets -- -D warnings
+	cargo clippy --locked --workspace --all-targets -- -D warnings
 
 test:  ## full test suite (build + nextest + doc tests)
 	./ci/test_full.sh
@@ -51,10 +51,10 @@ check-all: check audit commits ci-security md man  ## pre-PR gate: everything
 
 fix:  ## auto-fix: rustfmt + clippy --fix
 	cargo fmt --all
-	cargo clippy --locked --all-targets --fix --allow-dirty --allow-staged -- -D warnings
+	cargo clippy --locked --workspace --all-targets --fix --allow-dirty --allow-staged -- -D warnings
 
 release:  ## release build with native CPU optimizations
-	RUSTFLAGS="-Ctarget-cpu=native" cargo build --release
+	RUSTFLAGS="-Ctarget-cpu=native" cargo build --locked --release -p pumas
 
 coverage:  ## HTML coverage report at target/llvm-cov/html/index.html
-	cargo llvm-cov --locked --html
+	cargo llvm-cov --locked --workspace --html

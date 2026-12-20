@@ -8,6 +8,21 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Install `pumas-collector` to stream JSON Lines without the terminal UI
+  dependencies. Its output includes detailed VM statistics when available.
+- Use `--jsonl` as an alias for `pumas run --json`, with `--include-vm-stat`
+  to opt into the full records used by the standalone collector.
+
+### Changed
+
+- Split metric collection into the `pumas-collector` workspace crate. The UI
+  reads the same JSONL stream and owns chart history and session peaks.
+  Default `--json` output is unchanged.
+- Focus the Overview tab at startup so the arrow keys can switch tabs
+  immediately.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

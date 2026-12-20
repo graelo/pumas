@@ -1,14 +1,10 @@
-//! Signal ring buffer + signal history (backend-owned).
-//!
-//! `Signal<T>` is the metric ring buffer. `History` and
-//! `HistoryExt::get_or_default` give the collector thread sole ownership of all
-//! history state so the frontend holds none.
+//! Signal ring buffers and session peaks owned by the TUI.
 
 use std::collections::HashMap;
 
 use num_traits::{Bounded, Num, cast::ToPrimitive};
 
-use crate::metric_key::MetricKey;
+use super::metric_key::MetricKey;
 
 /// A signal is a collection of points that can be used to draw a line graph.
 pub(crate) struct Signal<T>

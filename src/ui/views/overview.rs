@@ -2,17 +2,16 @@
 
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::{Meter, OverviewFrame},
-    ui::{
-        components::{
-            gauge::{Gauge, RenderedGauge},
-            panel::{Heading, panel, stack},
-        },
-        layout::{OverviewLayout, last_n},
-        overview_state::{OverviewPanel, OverviewUi, PanelMode},
-        theme::Theme,
+use crate::ui::telemetry::frame::{Meter, OverviewFrame};
+
+use crate::ui::{
+    components::{
+        gauge::{Gauge, RenderedGauge},
+        panel::{Heading, panel, stack},
     },
+    layout::{OverviewLayout, last_n},
+    overview_state::{OverviewPanel, OverviewUi, PanelMode},
+    theme::Theme,
 };
 
 use super::history_area;
