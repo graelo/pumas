@@ -85,36 +85,21 @@ retrying `Ctrl+S`. JSON export doesn't read or write these preferences.
 
 ### Screenshots
 
-Overview Tab: global metrics for utilization and power consumption.
+Three ways to arrange the Overview tab, shown in v0.7.0:
 
-![Overview dark](./images/screenshot-overview-dark.png)
+**Compact.** Show live gauges or history where you need them, with no blank
+rows between panels.
 
-![Overview light](./images/screenshot-overview-light.png)
+![Compact Overview with CPU and GPU gauges and GPU history](./images/overview-compact.png)
 
-CPU Tab: per-cluster CPU utilization (with short history) and frequency
-(with short history)
+**Very compact.** Fold every panel to keep just the live summaries.
 
-![CPU-dark](./images/screenshot-cpu-dark.png)
+![Overview with all panels folded to live summaries](./images/overview-very-compact.png)
 
-![CPU-light](./images/screenshot-cpu-light.png)
+**Spaced with history.** Add a blank row between panels and show history for
+the expanded panels.
 
-GPU Tab: GPU utilization (with short history) and frequency
-(with short history)
-
-![GPU-dark](./images/screenshot-gpu-dark.png)
-
-![GPU-light](./images/screenshot-gpu-light.png)
-
-Memory Tab: detailed memory statistics compatible with Activity Monitor,
-showing VM statistics breakdown and sysinfo data
-
-![Memory-dark](./images/screenshot-memory-dark.png)
-
-![Memory-light](./images/screenshot-memory-light.png)
-
-SoC Tab: misc info about the SoC
-
-![SoC](./images/screenshot-soc.png)
+![Spaced Overview with history charts and the GPU pane focused](./images/overview-spaced.png)
 
 ## Installation Methods
 

@@ -25,6 +25,7 @@ and this project adheres to
   switch tabs when the bar is focused, replacing Tab and Shift-Tab. The same
   accent-colored focus highlight follows the cursor between panes and tabs.
 - Show live thermal pressure in the pinned tab bar.
+- Refresh the README screenshots to show the Overview layouts.
 
 ### Fixed
 
