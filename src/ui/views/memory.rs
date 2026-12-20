@@ -60,8 +60,9 @@ pub(crate) fn memory(
     state: &TabPanels,
     style: PanelStyle,
 ) -> AnyElement<'static> {
-    let [vm, sysinfo] = body_rows(f);
-    let mut stack = DetailStack::new(state, width, style, theme);
+    let specs = body_rows(f);
+    let mut stack = DetailStack::new(state, specs.len(), width, style, theme);
+    let [vm, sysinfo] = specs;
     stack.push(
         vm,
         "VM Statistics (Activity Monitor compatible)",

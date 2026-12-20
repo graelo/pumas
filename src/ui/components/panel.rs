@@ -4,8 +4,7 @@ use iocraft::prelude::*;
 
 use crate::ui::{
     layout::{PANEL_RAIL_WIDTH, panel_content_width},
-    overview_state::PanelMode,
-    panel_state::TabPanels,
+    panel_state::{TabPanels, detail_panel_height},
     theme::Theme,
 };
 
@@ -19,7 +18,8 @@ pub(crate) struct PanelStyle {
 pub(crate) struct Heading<'a> {
     pub(crate) title: &'a str,
     pub(crate) summary: &'a str,
-    pub(crate) mode: PanelMode,
+    /// Optional status shown only if it leaves room for a useful summary.
+    pub(crate) status: Option<&'a str>,
     pub(crate) focused: bool,
 }
 
@@ -38,14 +38,14 @@ fn fit_summary(summary: &str, width: usize) -> String {
 
 fn heading(h: Heading<'_>, width: usize, spaced: bool, theme: Theme) -> AnyElement<'static> {
     const SUMMARY_GAP: &str = "  ";
+    const MIN_SUMMARY_WIDTH_WITH_STATUS: usize = 22;
     let mut remaining = width.saturating_sub(h.title.chars().count());
     let budget = remaining.saturating_sub(SUMMARY_GAP.len());
-    let status = if h.mode == PanelMode::Live && budget >= 35 {
-        "  history off"
-    } else {
-        ""
-    };
-    let summary = fit_summary(h.summary, budget - status.len());
+    let status = h.status.filter(|status| {
+        budget >= MIN_SUMMARY_WIDTH_WITH_STATUS + SUMMARY_GAP.len() + status.chars().count()
+    });
+    let status_width = status.map_or(0, |status| SUMMARY_GAP.len() + status.chars().count());
+    let summary = fit_summary(h.summary, budget - status_width);
     let title = MixedTextContent::new(h.title).weight(Weight::Bold);
     let mut contents = vec![if h.focused {
         // Reverse the configured foreground against the default terminal background.
@@ -53,11 +53,13 @@ fn heading(h: Heading<'_>, width: usize, spaced: bool, theme: Theme) -> AnyEleme
     } else {
         title
     }];
-    if !summary.is_empty() || !status.is_empty() {
-        remaining -= SUMMARY_GAP.len() + summary.chars().count() + status.len();
-        contents.push(MixedTextContent::new(format!(
-            "{SUMMARY_GAP}{summary}{status}"
-        )));
+    if !summary.is_empty() {
+        remaining -= SUMMARY_GAP.len() + summary.chars().count();
+        contents.push(MixedTextContent::new(format!("{SUMMARY_GAP}{summary}")));
+    }
+    if let Some(status) = status {
+        remaining -= status_width;
+        contents.push(MixedTextContent::new(format!("{SUMMARY_GAP}{status}")));
     }
     // Metrics take priority: draw the rule only if both its gap and a stroke fit.
     if !spaced && remaining > 1 {
@@ -120,19 +122,27 @@ pub(crate) fn stack(panels: Vec<AnyElement<'static>>, spaced: bool) -> AnyElemen
 pub(crate) struct DetailStack<'a> {
     state: &'a TabPanels,
     width: usize,
-    style: PanelStyle,
+    spaced: bool,
+    focused: Option<usize>,
     theme: Theme,
     panels: Vec<AnyElement<'static>>,
 }
 
 impl<'a> DetailStack<'a> {
-    pub(crate) fn new(state: &'a TabPanels, width: usize, style: PanelStyle, theme: Theme) -> Self {
+    pub(crate) fn new(
+        state: &'a TabPanels,
+        panel_count: usize,
+        width: usize,
+        style: PanelStyle,
+        theme: Theme,
+    ) -> Self {
         Self {
             state,
             width,
-            style,
+            spaced: style.spaced,
+            focused: state.focused_index(panel_count).filter(|_| style.focused),
             theme,
-            panels: Vec::new(),
+            panels: Vec::with_capacity(panel_count),
         }
     }
 
@@ -148,25 +158,21 @@ impl<'a> DetailStack<'a> {
         let heading = Heading {
             title,
             summary,
-            mode: if folded {
-                PanelMode::Folded
-            } else {
-                PanelMode::History
-            },
-            focused: self.style.focused && index == self.state.focus,
+            status: None,
+            focused: self.focused == Some(index),
         };
-        let rows = if folded { 1 } else { 1 + rows };
+        let height = detail_panel_height(rows, folded);
         self.panels.push(panel(
             heading,
             (!folded).then(body),
             self.width,
-            rows,
-            self.style.spaced,
+            height,
+            self.spaced,
             self.theme,
         ));
     }
 
     pub(crate) fn finish(self) -> AnyElement<'static> {
-        stack(self.panels, self.style.spaced)
+        stack(self.panels, self.spaced)
     }
 }

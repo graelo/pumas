@@ -21,11 +21,12 @@ use crate::{
             title_bar::{TITLE_BAR_ROWS, title_bar},
         },
         layout::OverviewLayout,
+        navigation::{Command, Direction, Navigation, PaneCommand, Tab},
         overview_state::{OverviewPanel, OverviewUi},
         panel_state::{TabPanels, focus_step},
         settings::{Preferences, StartupSettings},
         theme::Theme,
-        viewport::{NUM_TABS, ScrollState, TabScroll, reveal_section, scroll_event, viewport},
+        viewport::{ScrollState, TabScroll, reveal_section, scroll_event, viewport},
         views::{
             cpu::{self, cpu},
             gpu::{self, gpu},
@@ -38,24 +39,10 @@ use crate::{
 };
 
 const CHROME_ROWS: u16 = TITLE_BAR_ROWS + TAB_BAR_ROWS;
-const OVERVIEW_TAB: usize = 0;
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct Navigation {
-    tab: usize,
-    on_tab_bar: bool,
-}
-
-impl Navigation {
-    fn tabs_focused(self, rows: u16) -> bool {
-        self.on_tab_bar || rows == 0
-    }
-}
-
 #[derive(Clone, Default, PartialEq, Eq)]
 struct PanelUi {
     overview: OverviewUi,
-    details: [TabPanels; NUM_TABS - 1],
+    details: [TabPanels; Tab::COUNT - 1],
     spaced: bool,
 }
 
@@ -107,13 +94,13 @@ impl PanelUi {
 
     fn sections(
         &self,
-        tab: usize,
+        tab: Tab,
         frame: &Frame,
         details: &[(&str, usize)],
         width: u16,
         rows: u16,
     ) -> Vec<Range<usize>> {
-        if tab == OVERVIEW_TAB {
+        if tab == Tab::Overview {
             let layout = OverviewLayout::for_frame(
                 usize::from(width),
                 usize::from(rows),
@@ -122,42 +109,45 @@ impl PanelUi {
             );
             return layout.sections(self.overview);
         }
-        self.details[tab - 1].sections(details, self.spaced)
+        self.detail(tab).sections(details, self.spaced)
     }
 
-    fn focus(&self, tab: usize) -> usize {
-        if tab == OVERVIEW_TAB {
-            self.overview.focus.index()
-        } else {
-            self.details[tab - 1].focus
+    fn detail(&self, tab: Tab) -> &TabPanels {
+        &self.details[tab.detail_index().expect("expected a detail tab")]
+    }
+
+    fn focused_index(&self, tab: Tab, panel_count: usize) -> Option<usize> {
+        match tab.detail_index() {
+            Some(index) => self.details[index].focused_index(panel_count),
+            None => Some(self.overview.focus.index()),
         }
     }
 
-    fn set_focus(&mut self, tab: usize, panel: usize) {
-        if tab == OVERVIEW_TAB {
-            self.overview.focus = OverviewPanel::ALL[panel];
-        } else {
-            self.details[tab - 1].focus = panel;
+    fn set_focus(&mut self, tab: Tab, panel: usize) {
+        match tab.detail_index() {
+            Some(index) => self.details[index].focus = panel,
+            None => self.overview.focus = OverviewPanel::ALL[panel],
         }
     }
 
-    fn set_folded(&mut self, tab: usize, details: &[(&str, usize)], folded: bool) {
-        if tab == OVERVIEW_TAB {
-            self.overview.set_folded(folded);
-        } else {
-            let state = &mut self.details[tab - 1];
-            state.set_folded(details[state.focus].0, folded);
+    fn set_folded(&mut self, tab: Tab, details: &[(&str, usize)], folded: bool) {
+        match tab.detail_index() {
+            Some(index) => {
+                let state = &mut self.details[index];
+                state.set_folded(details[state.focus].0, folded);
+            }
+            None => self.overview.set_folded(folded),
         }
     }
 }
 
-fn detail_panels<'a>(tab: usize, frame: &'a Frame, soc: &SocRows) -> Vec<(&'a str, usize)> {
+fn detail_panels<'a>(tab: Tab, frame: &'a Frame, soc: &SocRows) -> Vec<(&'a str, usize)> {
     match tab {
-        OVERVIEW_TAB => Vec::new(),
-        1 => cpu::body_rows(&frame.cpu).collect(),
-        2 => Vec::from(gpu::body_rows(&frame.gpu)),
-        3 => Vec::from(memory::body_rows(&frame.memory)),
-        _ => Vec::from(soc::body_rows(soc)),
+        Tab::Overview => Vec::new(),
+        Tab::Cpu => cpu::body_rows(&frame.cpu),
+        Tab::Gpu => Vec::from(gpu::body_rows(&frame.gpu)),
+        Tab::Memory => Vec::from(memory::body_rows(&frame.memory)),
+        Tab::Soc => Vec::from(soc::body_rows(soc)),
     }
 }
 
@@ -170,98 +160,74 @@ fn navigation_key(
     scroll: ScrollState,
     (width, rows): (u16, u16),
 ) {
-    let KeyEvent {
-        code,
-        kind,
-        modifiers,
-        ..
-    } = *key;
-    if kind == KeyEventKind::Release {
-        return;
+    match navigation.get().command(key, rows) {
+        Some(Command::MoveTab(direction)) => navigation.set(navigation.get().move_tab(direction)),
+        Some(Command::ToggleSpacing) => {
+            let mut next = ui.read().clone();
+            next.spaced = !next.spaced;
+            ui.set(next);
+        }
+        Some(Command::ToggleAllHistories) => {
+            let mut next = ui.read().clone();
+            next.overview.toggle_all_histories();
+            ui.set(next);
+        }
+        Some(Command::Pane(command)) => {
+            apply_pane_command(command, navigation, frame, soc, ui, scroll, (width, rows));
+        }
+        None => {}
     }
-    let nav = navigation.get();
-    let tab = nav.tab;
-    let tabs_focused = nav.tabs_focused(rows);
-    // Some terminals send an uppercase character without a Shift modifier.
-    let all_histories = match code {
-        KeyCode::Char('Z') => modifiers.is_empty() || modifiers == KeyModifiers::SHIFT,
-        KeyCode::Char('z') => modifiers == KeyModifiers::SHIFT,
-        _ => false,
-    };
-    if tab == OVERVIEW_TAB && all_histories && kind == KeyEventKind::Press {
-        let mut next = ui.read().clone();
-        next.overview.toggle_all_histories();
-        ui.set(next);
-        return;
-    }
-    if !modifiers.is_empty() {
-        return;
-    }
-    if code == KeyCode::Char('c') && kind == KeyEventKind::Press {
-        let mut next = ui.read().clone();
-        next.spaced = !next.spaced;
-        ui.set(next);
-        return;
-    }
-    if tabs_focused && matches!(code, KeyCode::Left | KeyCode::Right) {
-        let tab = if code == KeyCode::Left {
-            tab.saturating_sub(1)
-        } else {
-            (tab + 1).min(NUM_TABS - 1)
-        };
-        navigation.set(Navigation {
-            tab,
-            on_tab_bar: true,
-        });
-        return;
-    }
-    if rows == 0 {
-        return;
-    }
-    let forward = match code {
-        KeyCode::Down | KeyCode::Char('j') => Some(true),
-        _ if tabs_focused => return,
-        KeyCode::Up | KeyCode::Char('k') => Some(false),
-        KeyCode::Left | KeyCode::Right if kind == KeyEventKind::Press => None,
-        KeyCode::Char('z') if tab == OVERVIEW_TAB && kind == KeyEventKind::Press => None,
-        _ => return,
-    };
-    let mut next = ui.read().clone();
+}
+
+fn apply_pane_command(
+    command: PaneCommand,
+    mut navigation: State<Navigation>,
+    frame: &Frame,
+    soc: &SocRows,
+    mut ui: State<PanelUi>,
+    scroll: ScrollState,
+    (width, rows): (u16, u16),
+) {
+    let tab = navigation.get().tab;
     let details = detail_panels(tab, frame, soc);
+    let mut next = ui.read().clone();
     let sections = next.sections(tab, frame, &details, width, rows);
-    let current = next.focus(tab).min(sections.len() - 1);
-    let in_view = scroll.get()[tab].visible_rows(rows);
+    let Some(current) = next.focused_index(tab, sections.len()) else {
+        return;
+    };
+    let in_view = scroll.get()[tab.index()].visible_rows(rows);
     let heading_visible = in_view.contains(&sections[current].start);
-    if tabs_focused {
-        next.set_focus(tab, 0);
-        reveal_section(scroll, tab, rows, &sections[0]);
-        navigation.set(Navigation {
-            tab,
-            on_tab_bar: false,
-        });
-    } else if let Some(forward) = forward {
-        if !forward && current == 0 {
+
+    match command {
+        PaneCommand::Enter => {
+            next.set_focus(tab, 0);
+            reveal_section(scroll, tab, rows, &sections[0]);
+            navigation.set(Navigation {
+                tab,
+                on_tab_bar: false,
+            });
+        }
+        PaneCommand::Move(Direction::Previous) if current == 0 => {
             // Even if paging hid the first heading, Up can reach the tab bar
             // without resetting this tab's scroll position.
             navigation.set(Navigation {
                 tab,
                 on_tab_bar: true,
             });
-            return;
         }
-        let focus = focus_step(&sections, &in_view, current, forward);
-        next.set_focus(tab, focus);
-        if focus != current || !heading_visible {
-            reveal_section(scroll, tab, rows, &sections[focus]);
+        PaneCommand::Move(direction) => {
+            let focus = focus_step(&sections, &in_view, current, direction);
+            next.set_focus(tab, focus);
+            if focus != current || !heading_visible {
+                reveal_section(scroll, tab, rows, &sections[focus]);
+            }
         }
-    } else if heading_visible {
-        next.set_focus(tab, current);
-        match code {
-            KeyCode::Left => next.set_folded(tab, &details, true),
-            KeyCode::Right => next.set_folded(tab, &details, false),
-            KeyCode::Char('z') => next.overview.toggle_history(),
-            _ => {}
+        PaneCommand::SetFolded(folded) if heading_visible => {
+            next.set_focus(tab, current);
+            next.set_folded(tab, &details, folded);
         }
+        PaneCommand::ToggleHistory if heading_visible => next.overview.toggle_history(),
+        PaneCommand::SetFolded(_) | PaneCommand::ToggleHistory => {}
     }
     let changed = next != *ui.read();
     if changed {
@@ -294,7 +260,7 @@ pub(crate) fn PumasApp(
 
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
     let navigation = hooks.use_state(Navigation::default);
-    let scroll = hooks.use_state(|| [TabScroll::default(); NUM_TABS]);
+    let scroll = hooks.use_state(|| [TabScroll::default(); Tab::COUNT]);
     let startup = props.settings.take();
     let panel_ui = hooks.use_state(|| {
         startup.as_ref().map_or_else(PanelUi::default, |settings| {
@@ -462,24 +428,23 @@ pub(crate) fn PumasApp(
     let nav = navigation.get();
     let active = nav.tab;
     let tabs_focused = nav.tabs_focused(rows);
-    let tab_scroll = scroll.get()[active];
+    let tab_scroll = scroll.get()[active.index()];
     let body = (rows > 0).then(|| {
         let ui = panel_ui.read();
-        let content = if active == OVERVIEW_TAB {
-            let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview, ui.spaced);
-            overview(&frame.overview, &lay, ui.overview, !tabs_focused, theme)
-        } else {
-            let style = PanelStyle {
-                spaced: ui.spaced,
-                focused: !tabs_focused,
-            };
-            let state = &ui.details[active - 1];
-            match active {
-                1 => cpu(&frame.cpu, w, theme, state, style),
-                2 => gpu(&frame.gpu, w, theme, state, style),
-                3 => memory(&frame.memory, w, theme, state, style),
-                _ => soc(&soc_rows.read(), w, theme, state, style),
+        let style = PanelStyle {
+            spaced: ui.spaced,
+            focused: !tabs_focused,
+        };
+        let content = match active {
+            Tab::Overview => {
+                let lay =
+                    OverviewLayout::for_frame(w, usize::from(rows), &frame.overview, ui.spaced);
+                overview(&frame.overview, &lay, ui.overview, style.focused, theme)
             }
+            Tab::Cpu => cpu(&frame.cpu, w, theme, ui.detail(active), style),
+            Tab::Gpu => gpu(&frame.gpu, w, theme, ui.detail(active), style),
+            Tab::Memory => memory(&frame.memory, w, theme, ui.detail(active), style),
+            Tab::Soc => soc(&soc_rows.read(), w, theme, ui.detail(active), style),
         };
         viewport(content, rows, active, scroll)
     });

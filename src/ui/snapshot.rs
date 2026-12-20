@@ -48,7 +48,6 @@ mod tests {
     use crate::ui::components::panel::{Heading, panel};
     use crate::ui::components::sparkline::{RenderedSparkline, Sparkline};
     use crate::ui::layout::panel_content_width;
-    use crate::ui::overview_state::PanelMode;
     use crate::ui::theme::Theme;
 
     /// Deterministic linear ramp `0..=max` across `n` columns.
@@ -194,7 +193,7 @@ mod tests {
             Heading {
                 title: "P1-Cluster",
                 summary: "6.6 % @ 1437 MHz (peak: 9.8 %)",
-                mode: PanelMode::History,
+                status: None,
                 focused: true,
             },
             Some(body),

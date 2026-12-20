@@ -108,8 +108,9 @@ pub(crate) fn gpu(
 ) -> AnyElement<'static> {
     let lay = GpuLayout::new(width);
     let summary = format!("{} · {}", f.act_label, f.power_value);
-    let mut stack = DetailStack::new(state, width, style, theme);
-    let [gpu_rows, freq_rows] = body_rows(f);
+    let specs = body_rows(f);
+    let mut stack = DetailStack::new(state, specs.len(), width, style, theme);
+    let [gpu_rows, freq_rows] = specs;
     stack.push(gpu_rows, "GPU", &summary, || {
         element! {
             View(flex_direction: FlexDirection::Column) {

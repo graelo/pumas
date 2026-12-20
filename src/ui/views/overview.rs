@@ -117,7 +117,7 @@ pub(crate) fn overview(
         let heading = Heading {
             title,
             summary,
-            mode,
+            status: (mode == PanelMode::Live).then_some("history off"),
             focused: panes_focused && ui.focus == section,
         };
         let body = if mode == PanelMode::Folded {

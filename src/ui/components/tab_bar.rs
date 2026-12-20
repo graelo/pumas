@@ -5,24 +5,27 @@ use std::{cmp::Reverse, ops::Range};
 
 use iocraft::prelude::*;
 
-use crate::{backend::frame::Thermals, ui::theme::Theme};
+use crate::{
+    backend::frame::Thermals,
+    ui::{navigation::Tab, theme::Theme},
+};
 
 /// One row of labels, one bottom rule.
 pub(crate) const TAB_BAR_ROWS: u16 = 2;
-pub(crate) const TAB_TITLES: [&str; 5] = ["Overview", "CPU", "GPU", "Memory", "SoC"];
 
 /// Pick the largest contiguous window containing the active tab. When there
 /// is a tie, keep the active tab as centered as possible.
-fn tab_window(active: usize, width: usize) -> Option<(Range<usize>, usize)> {
+fn tab_window(active: Tab, width: usize) -> Option<(Range<usize>, usize)> {
+    let active = active.index();
     (0..=active)
-        .flat_map(|start| (active + 1..=TAB_TITLES.len()).map(move |end| start..end))
+        .flat_map(|start| (active + 1..=Tab::COUNT).map(move |end| start..end))
         .filter_map(|tabs| {
-            let labels = TAB_TITLES[tabs.clone()]
+            let labels = Tab::ALL[tabs.clone()]
                 .iter()
-                .map(|title| title.len() + 2)
+                .map(|tab| tab.title().len() + 2)
                 .sum::<usize>();
             let separators = tabs.len() - 1;
-            let markers = usize::from(tabs.start > 0) + usize::from(tabs.end < TAB_TITLES.len());
+            let markers = usize::from(tabs.start > 0) + usize::from(tabs.end < Tab::COUNT);
             let used = labels + separators + markers;
             (used <= width).then_some((tabs, used))
         })
@@ -53,7 +56,7 @@ fn fit_active_label(title: &str, width: usize) -> String {
 }
 
 pub(crate) fn tab_bar(
-    active: usize,
+    active: Tab,
     focused: bool,
     theme: Theme,
     width: usize,
@@ -67,8 +70,12 @@ pub(crate) fn tab_bar(
         if let Some((tabs, used)) = tab_window(active, width) {
             (tabs, used, None)
         } else {
-            let label = fit_active_label(TAB_TITLES[active], width);
-            (active..active + 1, label.chars().count(), Some(label))
+            let label = fit_active_label(active.title(), width);
+            (
+                active.index()..active.index() + 1,
+                label.chars().count(),
+                Some(label),
+            )
         };
     let show_markers = clipped_label.is_none();
     let mut segments: Vec<AnyElement<'static>> = Vec::new();
@@ -81,8 +88,8 @@ pub(crate) fn tab_bar(
         }
         let label = clipped_label
             .take()
-            .unwrap_or_else(|| format!(" {} ", TAB_TITLES[i]));
-        segments.push(match (i == active, focused) {
+            .unwrap_or_else(|| format!(" {} ", Tab::ALL[i].title()));
+        segments.push(match (i == active.index(), focused) {
             (true, true) => element! {
                 Text(content: label, color: theme.accent, invert: true, weight: Weight::Bold, wrap: TextWrap::NoWrap)
             }
@@ -97,7 +104,7 @@ pub(crate) fn tab_bar(
         });
     }
 
-    if show_markers && tabs.end < TAB_TITLES.len() {
+    if show_markers && tabs.end < Tab::COUNT {
         segments.push(element! { Text(content: "›", wrap: TextWrap::NoWrap) }.into_any());
     }
 

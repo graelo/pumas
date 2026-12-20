@@ -34,6 +34,7 @@ and this project adheres to
 - Paint the full history background from the first frame, before samples arrive.
 - Keep the active tab visible when the terminal is too narrow to show all tabs.
 - Account for blank rows when sizing Overview charts in spaced mode.
+- Keep pane focus visible when the CPU pane list shrinks.
 
 ## [0.6.1] - 2026-12-10
 

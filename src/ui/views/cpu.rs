@@ -103,11 +103,12 @@ fn cluster_rows(c: &CpuCluster) -> (&str, usize) {
     (&c.name, c.cpus.len())
 }
 
-pub(crate) fn body_rows(f: &CpuFrame) -> impl Iterator<Item = (&str, usize)> + '_ {
+pub(crate) fn body_rows(f: &CpuFrame) -> Vec<(&str, usize)> {
     f.clusters
         .iter()
         .map(cluster_rows)
         .chain(std::iter::once((FREQUENCIES, f.freq_table.rows.len())))
+        .collect()
 }
 
 pub(crate) fn cpu(
@@ -118,19 +119,17 @@ pub(crate) fn cpu(
     style: PanelStyle,
 ) -> AnyElement<'static> {
     let lay = CpuRowLayout::new(width);
-    let mut stack = DetailStack::new(state, width, style, theme);
-    for c in &f.clusters {
-        let n = c.cpus.len();
-        let summary = format!("{n} {}", if n == 1 { "core" } else { "cores" });
-        stack.push(cluster_rows(c), &c.name, &summary, || {
+    let specs = body_rows(f);
+    let (&frequencies, clusters) = specs.split_last().expect("CPU tab has a frequency pane");
+    let mut stack = DetailStack::new(state, specs.len(), width, style, theme);
+    for (c, &(id, rows)) in f.clusters.iter().zip(clusters) {
+        let summary = format!("{rows} {}", if rows == 1 { "core" } else { "cores" });
+        stack.push((id, rows), &c.name, &summary, || {
             cluster_body(c, &lay, theme)
         });
     }
-    stack.push(
-        (FREQUENCIES, f.freq_table.rows.len()),
-        "Frequencies",
-        "",
-        || freq_table_body(&f.freq_table),
-    );
+    stack.push(frequencies, "Frequencies", "", || {
+        freq_table_body(&f.freq_table)
+    });
     stack.finish()
 }

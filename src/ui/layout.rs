@@ -162,8 +162,7 @@ const HISTORY_SLOT: usize = 9;
 ///
 /// Layout: `[id 5][activity: sparkline 8+1, line_gauge][frequency: "freq:" 6,
 /// sparkline 8+1, value 10, line_gauge]`. The two halves split the post-id
-/// remainder via a 1:2 / 1:2 split, which gives the **first**
-/// (activity) half the odd column (verified empirically).
+/// remainder evenly, with the extra column going to activity on odd widths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CpuRowLayout {
     /// Id column width (always [`ID_WIDTH`]).
@@ -187,7 +186,6 @@ impl CpuRowLayout {
     /// Compute the row geometry for a cluster panel of total `width`.
     pub(crate) fn new(width: usize) -> Self {
         let other = panel_content_width(width).saturating_sub(ID_WIDTH);
-        // 1:2 / 1:2 split: the activity half takes the odd column.
         let act_w = other.div_ceil(2);
         let freq_w = other - act_w;
         Self {
@@ -218,7 +216,7 @@ impl CpuRowLayout {
 /// Geometry of the single GPU block.
 ///
 /// Two rows: top = activity | frequency, bottom = power | peak.
-/// Each `|` is a 1:2 / 1:2 split of the panel content width.
+/// The left half gets the extra column on odd widths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GpuLayout {
     /// Activity sparkline slot ([`HISTORY_SLOT`]).
