@@ -17,7 +17,7 @@
                 "metrics",
                 "soc"
             ],
-            "title": "Welcome1"
+            "title": "Pumas legacy JSONL sample"
         },
         "Metrics": {
             "type": "object",
@@ -45,6 +45,7 @@
                     }
                 },
                 "s_clusters": {
+                    "description": "Super core clusters, empty on machines without them.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/Cluster"
@@ -60,6 +61,7 @@
                 "gpu",
                 "memory",
                 "p_clusters",
+                "s_clusters",
                 "thermal_pressure"
             ],
             "title": "Metrics"
@@ -96,7 +98,7 @@
                 "cpus": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/GPU"
+                        "$ref": "#/definitions/CPU"
                     }
                 },
                 "dvfm_states": {
@@ -120,7 +122,7 @@
             ],
             "title": "Cluster"
         },
-        "GPU": {
+        "CPU": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -137,7 +139,34 @@
                     "type": "number"
                 },
                 "id": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                }
+            },
+            "required": [
+                "active_ratio",
+                "dvfm_states",
+                "freq_mhz",
+                "id"
+            ],
+            "title": "CPU"
+        },
+        "GPU": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "active_ratio": {
+                    "type": "number"
+                },
+                "dvfm_states": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/DvfmState"
+                    }
+                },
+                "freq_mhz": {
+                    "type": "number"
                 }
             },
             "required": [
@@ -155,7 +184,9 @@
                     "type": "number"
                 },
                 "freq_mhz": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
                 }
             },
             "required": [
@@ -169,16 +200,20 @@
             "additionalProperties": false,
             "properties": {
                 "ram_total": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "ram_used": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "swap_total": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "swap_used": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "required": [
@@ -209,16 +244,24 @@
                     "type": "number"
                 },
                 "num_cpu_cores": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
                 },
                 "num_efficiency_cores": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
                 },
                 "num_gpu_cores": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
                 },
                 "num_performance_cores": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
                 }
             },
             "required": [

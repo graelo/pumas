@@ -295,8 +295,10 @@ sudo pumas-collector --sample-rate 500 | jq '.vm_stat'
 ```
 
 The `vm_stat` object is omitted if those readings are unavailable. Diagnostics
-go to stderr. See the [schema directory](./schema) for both output schemas
-and example records.
+go to stderr. Each line is a separate record: use the
+[legacy schema](schema/schema.json) for the default output and the
+[full schema](schema/schema-full.json) for extended output. The
+[schema directory](./schema) also has example records.
 
 ### Quick Launch
 
