@@ -12,6 +12,8 @@ and this project adheres to
 
 - Split metric collection into the `pumas-collector` workspace crate without
   changing sampling or JSON output.
+- Focus the Overview tab at startup so the arrow keys can switch tabs
+  immediately.
 
 ## [0.7.0] - 2026-12-20
 
