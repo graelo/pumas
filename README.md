@@ -40,8 +40,10 @@ sudo pumas run
 ```
 
 Use `Tab`/`Shift-Tab` to switch tabs and `↑`/`↓` or `k`/`j` to focus a panel.
-Use `←` to fold it or `→` to expand it. Press `c` to switch between compact mode
-and one blank line between panels on all tabs.
+The focused panel has an accent-colored title background and left rail. Use `←`
+to fold the panel to its heading or `→` to expand it. On all tabs, `c` switches
+between compact mode (a rule after each heading's summary) and spaced mode (one
+blank line between panels).
 
 In Overview, press `z` to toggle history for the focused, expanded panel. Use
 `Shift+Z` to hide all Overview histories and restore your previous choices on

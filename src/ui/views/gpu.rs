@@ -108,7 +108,7 @@ pub(crate) fn gpu(
 ) -> AnyElement<'static> {
     let lay = GpuLayout::new(width);
     let summary = format!("{} · {}", f.act_label, f.power_value);
-    let mut stack = DetailStack::new(state, width, theme);
+    let mut stack = DetailStack::new(state, width, spaced, theme);
     let [gpu_rows, freq_rows] = body_rows(f);
     stack.push(gpu_rows, "GPU", &summary, || {
         element! {
@@ -121,5 +121,5 @@ pub(crate) fn gpu(
     stack.push(freq_rows, "Frequencies", "", || {
         freq_table_body(&f.freq_table)
     });
-    stack.finish(spaced)
+    stack.finish()
 }

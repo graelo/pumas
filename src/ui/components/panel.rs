@@ -1,9 +1,12 @@
-//! Shared borderless panel headings and stacks. Bodies keep a two-cell inset.
+//! Shared panel headings, left rails, and stacks.
 
 use iocraft::prelude::*;
 
 use crate::ui::{
-    layout::BODY_INSET, overview_state::PanelMode, panel_state::TabPanels, theme::Theme,
+    layout::{PANEL_RAIL_WIDTH, panel_content_width},
+    overview_state::PanelMode,
+    panel_state::TabPanels,
+    theme::Theme,
 };
 
 pub(crate) struct Heading<'a> {
@@ -26,33 +29,36 @@ fn fit_summary(summary: &str, width: usize) -> String {
     format!("{}…", prefix.trim_end_matches([' ', '·']))
 }
 
-fn heading(h: Heading<'_>, width: usize, theme: Theme) -> AnyElement<'static> {
-    let disclosure = if h.mode == PanelMode::Folded {
-        "▸ "
-    } else {
-        "▾ "
-    };
-    // Two cells for the disclosure prefix and two more before the summary.
-    let budget = width.saturating_sub(h.title.len() + 4);
+fn heading(h: Heading<'_>, width: usize, spaced: bool, theme: Theme) -> AnyElement<'static> {
+    const SUMMARY_GAP: &str = "  ";
+    let mut remaining = width.saturating_sub(h.title.chars().count());
+    let budget = remaining.saturating_sub(SUMMARY_GAP.len());
     let status = if h.mode == PanelMode::Live && budget >= 35 {
         "  history off"
     } else {
         ""
     };
     let summary = fit_summary(h.summary, budget - status.len());
-    let title = MixedTextContent::new(h.title.to_string()).weight(Weight::Bold);
-    let title = if h.focused {
-        title
-            .color(theme.accent)
-            .decoration(TextDecoration::Underline)
+    let title = MixedTextContent::new(h.title).weight(Weight::Bold);
+    let mut contents = vec![if h.focused {
+        // Reverse the configured foreground against the default terminal background.
+        title.color(theme.accent).invert()
     } else {
         title
-    };
-    let contents = vec![
-        MixedTextContent::new(disclosure),
-        title,
-        MixedTextContent::new(format!("  {summary}{status}")),
-    ];
+    }];
+    if !summary.is_empty() || !status.is_empty() {
+        remaining -= SUMMARY_GAP.len() + summary.chars().count() + status.len();
+        contents.push(MixedTextContent::new(format!(
+            "{SUMMARY_GAP}{summary}{status}"
+        )));
+    }
+    // Metrics take priority: draw the rule only if both its gap and a stroke fit.
+    if !spaced && remaining > 1 {
+        contents.push(MixedTextContent::new(format!(
+            " {}",
+            "─".repeat(remaining - 1)
+        )));
+    }
     element! {
         View(height: 1u32, flex_shrink: 0.0, overflow: Overflow::Hidden) {
             MixedText(wrap: TextWrap::NoWrap, contents)
@@ -67,17 +73,30 @@ pub(crate) fn panel(
     body: Option<AnyElement<'static>>,
     width: usize,
     height: usize,
+    spaced: bool,
     theme: Theme,
 ) -> AnyElement<'static> {
-    let header = heading(title, width, theme);
+    let content_width = panel_content_width(width);
+    let rail_color = title.focused.then_some(theme.accent);
+    // Half-height ends leave a break even when compact panes touch. A
+    // heading-only pane gets a short tick instead of a dangling rail.
+    let rail = match height {
+        0 => String::new(),
+        1 => "╶".to_string(),
+        _ => format!("╷\n{}╵", "│\n".repeat(height - 2)),
+    };
+    let header = heading(title, content_width, spaced, theme);
     #[expect(clippy::cast_possible_truncation)]
-    let width = width as u32;
-    #[expect(clippy::cast_possible_truncation)]
-    let height = height as u32;
+    let (width, height, content_width) = (width as u32, height as u32, content_width as u32);
     element! {
-        View(flex_direction: FlexDirection::Column, width, height, flex_shrink: 0.0, overflow: Overflow::Hidden) {
-            #(vec![header])
-            View(flex_direction: FlexDirection::Column, padding_left: BODY_INSET) { #(body) }
+        View(flex_direction: FlexDirection::Row, width, height, flex_shrink: 0.0, overflow: Overflow::Hidden) {
+            View(width: PANEL_RAIL_WIDTH, flex_shrink: 0.0) {
+                Text(content: rail, color: rail_color, wrap: TextWrap::NoWrap)
+            }
+            View(flex_direction: FlexDirection::Column, width: content_width, flex_shrink: 0.0, overflow: Overflow::Hidden) {
+                #(vec![header])
+                #(body)
+            }
         }
     }
     .into_any()
@@ -94,15 +113,17 @@ pub(crate) fn stack(panels: Vec<AnyElement<'static>>, spaced: bool) -> AnyElemen
 pub(crate) struct DetailStack<'a> {
     state: &'a TabPanels,
     width: usize,
+    spaced: bool,
     theme: Theme,
     panels: Vec<AnyElement<'static>>,
 }
 
 impl<'a> DetailStack<'a> {
-    pub(crate) fn new(state: &'a TabPanels, width: usize, theme: Theme) -> Self {
+    pub(crate) fn new(state: &'a TabPanels, width: usize, spaced: bool, theme: Theme) -> Self {
         Self {
             state,
             width,
+            spaced,
             theme,
             panels: Vec::new(),
         }
@@ -133,11 +154,12 @@ impl<'a> DetailStack<'a> {
             (!folded).then(body),
             self.width,
             rows,
+            self.spaced,
             self.theme,
         ));
     }
 
-    pub(crate) fn finish(self, spaced: bool) -> AnyElement<'static> {
-        stack(self.panels, spaced)
+    pub(crate) fn finish(self) -> AnyElement<'static> {
+        stack(self.panels, self.spaced)
     }
 }

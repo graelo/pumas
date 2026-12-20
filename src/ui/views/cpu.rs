@@ -118,7 +118,7 @@ pub(crate) fn cpu(
     spaced: bool,
 ) -> AnyElement<'static> {
     let lay = CpuRowLayout::new(width);
-    let mut stack = DetailStack::new(state, width, theme);
+    let mut stack = DetailStack::new(state, width, spaced, theme);
     for c in &f.clusters {
         let n = c.cpus.len();
         let summary = format!("{n} {}", if n == 1 { "core" } else { "cores" });
@@ -132,5 +132,5 @@ pub(crate) fn cpu(
         "",
         || freq_table_body(&f.freq_table),
     );
-    stack.finish(spaced)
+    stack.finish()
 }

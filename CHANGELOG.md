@@ -18,8 +18,10 @@ and this project adheres to
 
 ### Changed
 
-- Use consistent borderless panel headings across tabs and show live thermal
-  pressure in the pinned tab bar.
+- Use consistent panel headings across tabs, with one-column left rails,
+  accent-colored backgrounds for focused titles, and horizontal rules in compact
+  mode.
+- Show live thermal pressure in the pinned tab bar.
 
 ### Fixed
 

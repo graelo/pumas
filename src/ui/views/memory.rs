@@ -57,7 +57,7 @@ pub(crate) fn memory(
     spaced: bool,
 ) -> AnyElement<'static> {
     let [vm, sysinfo] = body_rows(f);
-    let mut stack = DetailStack::new(state, width, theme);
+    let mut stack = DetailStack::new(state, width, spaced, theme);
     stack.push(
         vm,
         "VM Statistics (Activity Monitor compatible)",
@@ -67,7 +67,7 @@ pub(crate) fn memory(
     stack.push(sysinfo, "Sysinfo Statistics", "", || {
         mem_body(&f.sysinfo_lines, theme)
     });
-    stack.finish(spaced)
+    stack.finish()
 }
 
 #[cfg(test)]

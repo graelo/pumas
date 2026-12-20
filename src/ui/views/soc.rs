@@ -28,7 +28,7 @@ pub(crate) fn soc(
     state: &TabPanels,
     spaced: bool,
 ) -> AnyElement<'static> {
-    let mut stack = DetailStack::new(state, width, theme);
+    let mut stack = DetailStack::new(state, width, spaced, theme);
     let [panel] = body_rows(rows);
     stack.push(panel, "SoC Information", "", || {
         let body: Vec<_> = rows
@@ -41,5 +41,5 @@ pub(crate) fn soc(
         }
         .into_any()
     });
-    stack.finish(spaced)
+    stack.finish()
 }

@@ -15,7 +15,7 @@ pub(crate) fn render_to_text(mut el: AnyElement<'static>, width: usize) -> Strin
     el.render(Some(width)).to_string()
 }
 
-/// Borderless views often end in styled space cells. Compare visible glyphs
+/// Views often end in styled space cells. Compare visible glyphs
 /// and row breaks without storing those trailing spaces in the golden.
 pub(crate) fn assert_flat_snapshot(name: &str, text: &str) {
     let mut visible = String::with_capacity(text.len());
@@ -47,6 +47,7 @@ mod tests {
     use crate::ui::components::line_gauge::{LineGauge, RenderedLineGauge};
     use crate::ui::components::panel::{Heading, panel};
     use crate::ui::components::sparkline::{RenderedSparkline, Sparkline};
+    use crate::ui::layout::panel_content_width;
     use crate::ui::overview_state::PanelMode;
     use crate::ui::theme::Theme;
 
@@ -155,18 +156,18 @@ mod tests {
         assert_snapshot("line_gauge", &render_to_text(stack, 30));
     }
 
-    // -- Borderless panel: gauge + 3-row history ----------------------------
-    // Roughly an Overview cluster-cell width (62 cols outer, 60 inner).
+    // -- Panel: gauge + 3-row history ----------------------------
+    // Roughly an Overview cluster-cell width.
     // Glyph/layout parity only; color is checked separately below.
 
     #[test]
     fn panel_with_gauge_and_sparkline() {
         let theme = Theme::default();
-        let inner = 60usize;
+        let width = 62;
         let gauge = element! {
             Gauge(gauge: Some(RenderedGauge {
                 ratio: 0.066,
-                width: inner,
+                width: panel_content_width(width),
                 height: 2,
                 fg: theme.gauge_fg,
                 bg: theme.gauge_bg,
@@ -175,7 +176,7 @@ mod tests {
         .into_any();
         let spark = element! {
             Sparkline(sparkline: Some(RenderedSparkline {
-                data: ramp(inner, 105),
+                data: ramp(panel_content_width(width), 105),
                 max: 105,
                 height: 3,
                 fg: theme.history_fg,
@@ -197,11 +198,12 @@ mod tests {
                 focused: true,
             },
             Some(body),
-            62,
+            width,
             6,
+            false,
             theme,
         );
-        assert_flat_snapshot("panel_cluster_cell", &render_to_text(p, 62));
+        assert_flat_snapshot("panel_cluster_cell", &render_to_text(p, width));
     }
 
     // -- Color parity: inspect Canvas cell styles, not plain text ------

@@ -18,7 +18,7 @@ use crate::backend::frame::{
 use crate::ui::app_root::PumasApp;
 use crate::ui::components::tab_bar::tab_bar;
 use crate::ui::components::title_bar::title_bar;
-use crate::ui::layout::{BODY_INSET, OverviewLayout};
+use crate::ui::layout::{OverviewLayout, PANEL_RAIL_WIDTH};
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::panel_state::TabPanels;
 use crate::ui::settings::StartupSettings;
@@ -169,22 +169,94 @@ fn overview_mixed_panel_states_narrow_snapshot() {
 }
 
 #[test]
-fn only_the_focused_panel_title_is_accented_and_underlined() {
-    let theme = Theme::default();
+fn pane_rails_and_title_focus_in_both_layouts() {
+    let theme = Theme {
+        accent: Color::AnsiValue(141),
+        ..Theme::default()
+    };
     let f = fixture();
     let layout = OverviewLayout::for_frame(120, 27, &f);
-    let ui = OverviewUi::default();
-    let mut view = overview(&f, &layout, ui, false, theme);
-    let canvas = view.render(Some(120));
-    let gpu_heading = layout.sections(ui, false)[OverviewPanel::GpuAne.index()].start;
-    for (row, focused) in [(0, true), (gpu_heading, false)] {
-        let title = canvas.cell(2, row).unwrap().text_style().unwrap();
-        assert_eq!(title.weight, Weight::Bold);
-        assert_eq!(title.underline, focused);
-        assert_eq!(title.color, focused.then_some(theme.accent));
-        let disclosure = canvas.cell(0, row).unwrap();
-        assert_eq!(disclosure.text(), Some("▾"));
-        assert!(!disclosure.text_style().unwrap().underline);
+    let mut ui = OverviewUi::default();
+    ui.focus = OverviewPanel::GpuAne;
+    ui.set_folded(true);
+    ui.focus = OverviewPanel::Cpu;
+    let left = PANEL_RAIL_WIDTH as usize;
+    for spaced in [false, true] {
+        let canvas = overview(&f, &layout, ui, spaced, theme).render(Some(layout.width));
+        let sections = layout.sections(ui, spaced);
+        for (panel, title) in [
+            (OverviewPanel::Cpu, "CPU Clusters"),
+            (OverviewPanel::GpuAne, "GPU & ANE"),
+        ] {
+            let row = sections[panel.index()].start;
+            let focused = panel == ui.focus;
+            for (col, glyph) in title.chars().enumerate() {
+                let cell = canvas.cell(left + col, row).unwrap();
+                let style = cell.text_style().unwrap();
+                assert_eq!(cell.text().unwrap(), glyph.to_string());
+                assert_eq!(style.weight, Weight::Bold);
+                assert!(!style.underline);
+                assert_eq!(style.invert, focused);
+                assert_eq!(style.color, focused.then_some(theme.accent));
+                assert_eq!(cell.background_color, None);
+            }
+            let summary = canvas
+                .cell(left + title.len() + 2, row)
+                .unwrap()
+                .text_style()
+                .unwrap();
+            assert!(!summary.invert);
+            assert_eq!(summary.color, None);
+        }
+        for (index, rows) in sections.iter().enumerate() {
+            for (offset, row) in rows.clone().enumerate() {
+                let cell = canvas.cell(0, row).unwrap();
+                let glyph = match (offset, rows.len()) {
+                    (0, 1) => "╶",
+                    (0, _) => "╷",
+                    (i, len) if i + 1 == len => "╵",
+                    _ => "│",
+                };
+                assert_eq!(cell.text(), Some(glyph));
+                let style = cell.text_style().unwrap();
+                assert!(!style.invert);
+                assert_eq!(
+                    style.color,
+                    (index == ui.focus.index()).then_some(theme.accent)
+                );
+                assert_eq!(cell.background_color, None);
+            }
+            if spaced && index + 1 < sections.len() {
+                assert!(canvas.cell(0, rows.end).unwrap().text().is_none());
+            }
+        }
+        assert_eq!(sections[OverviewPanel::GpuAne.index()].len(), 1);
+    }
+}
+
+#[test]
+fn compact_rules_fill_only_the_space_after_the_heading() {
+    let f = fixture();
+    let theme = Theme::default();
+    let layout = OverviewLayout::for_frame(120, 40, &f);
+    let mut ui = OverviewUi::default();
+    ui.toggle_history();
+    for spaced in [false, true] {
+        let output = render_to_text(overview(&f, &layout, ui, spaced, theme), layout.width);
+        let lines: Vec<_> = output.lines().collect();
+        let sections = layout.sections(ui, spaced);
+        let heading = lines[0].trim_end();
+        let summary = format!("╷CPU Clusters  {}  history off", f.cpu_summary);
+        if spaced {
+            assert_eq!(heading, summary);
+            assert!(lines[sections[0].end].trim().is_empty());
+        } else {
+            let rule = heading.strip_prefix(&format!("{summary} ")).unwrap();
+            assert!(rule.chars().all(|c| c == '─'));
+            assert_eq!(heading.chars().count(), layout.width);
+            assert!(lines[sections[0].end].starts_with("╷GPU & ANE"));
+        }
+        assert!(lines[1].starts_with("│P0-Cluster:"));
     }
 }
 
@@ -207,7 +279,7 @@ fn overview_reserves_history_rows_without_blank_cluster_gaps() {
                 .lines()
                 .nth(s_heading)
                 .unwrap()
-                .starts_with("  S-Cluster:")
+                .starts_with("│S-Cluster:")
         );
     }
 }
@@ -225,11 +297,11 @@ fn overview_paints_full_history_background_with_empty_or_partial_data() {
     let canvas = overview(&f, &layout, ui, false, theme).render(Some(layout.width));
     let sections = layout.sections(ui, false);
     let gpu_top = sections[OverviewPanel::GpuAne.index()].start + 3;
-    let left = BODY_INSET as usize;
-    let gap = left + layout.half_width;
+    let left = PANEL_RAIL_WIDTH as usize;
+    let gap = left + layout.left_width;
     let right = gap + layout.gap;
     for y in gpu_top..gpu_top + layout.spark_height {
-        for x in (left..gap).chain(right..right + layout.half_width) {
+        for x in (left..gap).chain(right..layout.width) {
             let cell = canvas.cell(x, y).unwrap();
             assert_eq!(
                 cell.background_color,
@@ -472,7 +544,11 @@ fn overview_panel_controls_and_offscreen_focus() {
         key(KeyCode::Left);
         ui.set_folded(true);
         let folded = rendered(28, ui);
-        assert!(folded.contains("▸ GPU & ANE  GPU 5.8%"));
+        assert!(
+            folded
+                .lines()
+                .any(|line| line.starts_with("╶GPU & ANE  GPU 5.8%"))
+        );
         assert!(!folded.contains("GPU: 5.8 % @ 338 MHz"));
         body_matches(&mut frames, &folded, 28, 0, "").await;
         key(KeyCode::Char(' ')); // Space no longer expands the panel.
@@ -664,7 +740,12 @@ fn detail_tabs_share_folding_and_global_spacing() {
         cpu_state.focus = 1;
         cpu_state.set_folded("P1-Cluster", true);
         let folded = cpu_at(&cpu_state, true);
-        assert!(folded.contains("▸ P1-Cluster"));
+        assert!(
+            folded
+                .lines()
+                .any(|line| line.starts_with("╶P1-Cluster  6 cores"))
+        );
+        assert!(!folded.contains("1447 MHz"));
         assert!(
             folded.contains('━'),
             "other clusters keep their inline readings"
@@ -755,7 +836,7 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
                 .unwrap()
         };
         events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
-        wait_for_text(&mut frames, "▾ CPU Clusters").await;
+        wait_for_text(&mut frames, "CPU Clusters  ").await;
         key(KeyCode::Char('z'));
         key(KeyCode::Left);
         key(KeyCode::Char('Z'));
@@ -763,7 +844,10 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         key(KeyCode::Tab);
         key(KeyCode::Down);
         key(KeyCode::Left);
-        wait_for_text(&mut frames, "▸ P1-Cluster").await;
+        let mut detail = TabPanels::default();
+        detail.set_folded("P1-Cluster", true);
+        let folded = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
+        body_matches(&mut frames, &folded, rows, 0, "").await;
         assert!(!path.exists(), "settings save only on explicit request");
         events.try_send(save.clone()).unwrap();
         wait_for_text(&mut frames, "Settings saved").await;
@@ -781,12 +865,13 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         key(KeyCode::Char('c'));
         events.try_send(save).unwrap();
         let failure = wait_for_text(&mut frames, "Save failed: unsupported settings version").await;
-        assert!(failure.contains("▸ P1-Cluster"));
         let lines: Vec<_> = failure.lines().collect();
         let end = lines
             .iter()
-            .position(|line| line.starts_with("▸ P1-Cluster"))
+            .position(|line| line.starts_with("╶P1-Cluster  6 cores"))
             .unwrap();
+        assert!(lines[end].ends_with('─'));
+        assert!(lines[end + 1].starts_with("╷S-Cluster"));
         assert!(
             !lines[end - 1].trim().is_empty(),
             "compact mode still applies"
@@ -816,8 +901,6 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
                 KeyCode::Tab,
             )))
             .unwrap();
-        let mut detail = TabPanels::default();
-        detail.set_folded("P1-Cluster", true);
         let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
         body_matches(&mut frames, &restored, rows, 0, "").await;
         // Focus defaults to P0, not the previously focused P1. Folding it
