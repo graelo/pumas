@@ -8,6 +8,26 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Fold or expand panels on every tab, toggle Overview history per panel, and
+  switch between compact and spaced layouts. Press `?` for shortcuts.
+- Save panel folds, Overview history choices, and spacing with `Ctrl+S`. Pumas
+  restores them on the next launch and writes the settings file as the invoking
+  user, even under `sudo`.
+
+### Changed
+
+- Use consistent borderless panel headings across tabs and show live thermal
+  pressure in the pinned tab bar.
+
+### Fixed
+
+- Prevent panels from being clipped in short terminals by resizing Overview
+  charts and letting each tab scroll independently
+  ([#134](https://github.com/graelo/pumas/issues/134)).
+- Paint the full history background from the first frame, before samples arrive.
+
 ## [0.6.1] - 2026-12-10
 
 ### Security
