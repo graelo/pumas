@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Pumas — Live telemetry</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="toolbar">
+      <p class="eyebrow"><img alt="" src="/icon.svg" width="18" height="18"> PUMAS / TELEMETRY</p>
+      <label class="theme">
+        Theme
+        <select id="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+    <div>
+      <h1>Live monitor</h1>
+      <p id="machine" class="muted machine">Apple Silicon</p>
+    </div>
+    <dl class="health">
+      <div>
+        <dt>Feed</dt>
+        <dd id="status" role="status" data-state="waiting">Waiting for samples</dd>
+      </div>
+      <div>
+        <dt>Thermal pressure</dt>
+        <dd id="thermal">—</dd>
+      </div>
+      <div>
+        <dt>Last sample</dt>
+        <dd><time id="last-sample">—</time></dd>
+      </div>
+    </dl>
+  </header>
+
+  <main>
+    <noscript><p>JavaScript is required to show live charts.</p></noscript>
+    <div class="section-heading">
+      <h2>Measurements</h2>
+      <p class="muted">Last 60 seconds · History stays in this tab</p>
+    </div>
+    <div class="panels">
+      <section class="panel" aria-labelledby="cpu-activity-title">
+        <h3 id="cpu-activity-title">CPU activity</h3>
+        <p class="muted">Mean utilization by core type</p>
+        <div class="plot" id="cpu-activity"></div>
+      </section>
+      <section class="panel" aria-labelledby="cpu-frequency-title">
+        <h3 id="cpu-frequency-title">CPU frequency</h3>
+        <p class="muted">Mean frequency by core type</p>
+        <div class="plot" id="cpu-frequency"></div>
+      </section>
+      <section class="panel" aria-labelledby="gpu-activity-title">
+        <h3 id="gpu-activity-title">GPU activity</h3>
+        <p class="muted">Active residency</p>
+        <div class="plot" id="gpu-activity"></div>
+      </section>
+      <section class="panel" aria-labelledby="gpu-frequency-title">
+        <h3 id="gpu-frequency-title">GPU frequency</h3>
+        <p class="muted">Effective frequency</p>
+        <div class="plot" id="gpu-frequency"></div>
+      </section>
+      <section class="panel" aria-labelledby="power-title">
+        <h3 id="power-title">Power</h3>
+        <p class="muted">Package and component readings, not summed</p>
+        <div class="plot" id="power"></div>
+      </section>
+      <section class="panel" aria-labelledby="memory-title">
+        <h3 id="memory-title">Memory</h3>
+        <p class="muted">Latest reported usage</p>
+        <dl class="memory">
+          <div>
+            <dt id="ram-label">RAM</dt>
+            <dd id="ram-text">—</dd>
+            <dd><meter id="ram-meter" aria-labelledby="ram-label" min="0" max="1" value="0" hidden></meter></dd>
+          </div>
+          <div>
+            <dt id="swap-label">Swap</dt>
+            <dd id="swap-text">—</dd>
+            <dd><meter id="swap-meter" aria-labelledby="swap-label" min="0" max="1" value="0" hidden></meter></dd>
+          </div>
+        </dl>
+        <section id="vm" aria-labelledby="vm-title" hidden>
+          <h4 id="vm-title">Virtual memory</h4>
+          <dl class="vm-stats">
+            <div><dt>Wired</dt><dd id="wired"></dd></div>
+            <div><dt>Compressor</dt><dd id="compressed"></dd></div>
+          </dl>
+        </section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

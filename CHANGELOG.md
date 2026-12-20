@@ -19,6 +19,8 @@ and this project adheres to
   unchanged.
 - Run `pumas-prometheus` to serve power and utilization gauges from the
   collector's JSONL stream without running the HTTP server as root.
+- Pipe the collector into `pumas-web` for a local browser dashboard with
+  live charts and short per-tab history.
 
 ### Changed
 

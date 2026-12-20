@@ -28,6 +28,19 @@ needing root access to run.
 
 Pumas is lightweight and has minimal performance impact.
 
+## Workspace crates
+
+- [`pumas`](#quickstart): Monitor power and utilization in your terminal, or
+  export JSON Lines.
+- [`pumas-collector`](#json-lines-export): Stream JSON Lines without the
+  terminal UI, or collect metrics from a Rust application.
+- [`pumas-prometheus`](#prometheus-export): Serve collector readings as
+  Prometheus metrics.
+- [`pumas-web`](#web-dashboard): Watch live collector readings in your browser.
+
+Only the process collecting metrics needs `sudo`. Install the exporter and
+dashboard [from source](#manual-build-from-source).
+
 ## Quickstart
 
 See [installation methods](#installation-methods) below.
@@ -177,9 +190,15 @@ cargo build --release
 
 4. Copy `target/release/pumas` to a directory in your `PATH`.
 
-To build only the standalone exporter, run
-`cargo build --locked --release -p pumas-collector` and use
-`target/release/pumas-collector`.
+To build the standalone binaries, select their packages explicitly:
+
+```sh
+cargo build --locked --release -p pumas-collector -p pumas-prometheus -p pumas-web
+```
+
+The binaries are in `target/release/`. See
+[Prometheus export](#prometheus-export) and [Web dashboard](#web-dashboard)
+for individual source installs.
 
 ### Prebuilt Binary Download
 
@@ -350,6 +369,48 @@ The endpoint exports these gauges:
   (`ram` or `swap`). Detailed `vm_stat` records are not exposed.
 - `pumas_thermal_pressure` by `level` (`nominal`, `light`, `moderate`, `heavy`,
   `critical`, or `unknown`). The active level is 1 and all others are 0.
+
+### Web dashboard
+
+From the repository root, build both binaries and run them as a pipeline:
+
+```sh
+cargo build --locked --release -p pumas-collector -p pumas-web
+sudo ./target/release/pumas-collector | ./target/release/pumas-web
+```
+
+Leave the pipeline running. In your browser, open
+[http://127.0.0.1:9810](http://127.0.0.1:9810). Only the collector needs
+`sudo`. Press `Ctrl+C` in the terminal to stop the pipeline.
+
+![Live Pumas dashboard with CPU and GPU activity and frequency charts](images/web-dashboard.png)
+
+To install the binaries instead of running them from `target/release/`:
+
+```sh
+cargo install --locked --path crates/pumas-collector
+cargo install --locked --path crates/pumas-web
+sudo "$(command -v pumas-collector)" | pumas-web
+```
+
+Make sure Cargo's bin directory (usually `~/.cargo/bin`) is on your `PATH`.
+
+The dashboard shows CPU and GPU activity and frequency, component and package
+power, memory, and thermal pressure. The charts keep up to 60 seconds in the
+browser tab and reset on reload. Choose **Light**, **Dark**, or **System**
+(default) in the **Theme** menu. System follows the desktop appearance
+reported by the browser. The browser remembers the choice, and the page
+makes no external network requests.
+
+`--listen IP:PORT` overrides the loopback address. A non-loopback bind
+exposes telemetry to any client that can reach it; there is no authentication
+or TLS. `--stale-after SECONDS` sets how long without a valid sample before
+the dashboard shows it is stale (default 5).
+
+The dashboard accepts legacy and full JSON Lines, skips invalid records and
+records larger than 1 MiB, and stops serving when stdin closes. The server
+keeps only the latest valid sample; a slow browser may skip samples rather
+than accumulate a backlog.
 
 ### Quick Launch
 
