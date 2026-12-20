@@ -20,7 +20,7 @@ use crate::{
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
-            panel::DetailStack,
+            panel::{DetailStack, PanelStyle},
         },
         layout::CpuRowLayout,
         panel_state::TabPanels,
@@ -115,10 +115,10 @@ pub(crate) fn cpu(
     width: usize,
     theme: Theme,
     state: &TabPanels,
-    spaced: bool,
+    style: PanelStyle,
 ) -> AnyElement<'static> {
     let lay = CpuRowLayout::new(width);
-    let mut stack = DetailStack::new(state, width, spaced, theme);
+    let mut stack = DetailStack::new(state, width, style, theme);
     for c in &f.clusters {
         let n = c.cpus.len();
         let summary = format!("{n} {}", if n == 1 { "core" } else { "cores" });

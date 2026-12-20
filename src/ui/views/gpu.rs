@@ -12,7 +12,7 @@ use crate::{
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
-            panel::DetailStack,
+            panel::{DetailStack, PanelStyle},
         },
         layout::GpuLayout,
         panel_state::TabPanels,
@@ -104,11 +104,11 @@ pub(crate) fn gpu(
     width: usize,
     theme: Theme,
     state: &TabPanels,
-    spaced: bool,
+    style: PanelStyle,
 ) -> AnyElement<'static> {
     let lay = GpuLayout::new(width);
     let summary = format!("{} · {}", f.act_label, f.power_value);
-    let mut stack = DetailStack::new(state, width, spaced, theme);
+    let mut stack = DetailStack::new(state, width, style, theme);
     let [gpu_rows, freq_rows] = body_rows(f);
     stack.push(gpu_rows, "GPU", &summary, || {
         element! {

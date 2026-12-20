@@ -7,7 +7,7 @@ use crate::{
     ui::{
         components::{
             gauge::{Gauge, RenderedGauge},
-            panel::{Heading, panel, stack},
+            panel::{Heading, PanelStyle, panel, stack},
         },
         layout::{OverviewLayout, last_n},
         overview_state::{OverviewPanel, OverviewUi, PanelMode},
@@ -102,7 +102,7 @@ pub(crate) fn overview(
     f: &OverviewFrame,
     lay: &OverviewLayout,
     ui: OverviewUi,
-    spaced: bool,
+    style: PanelStyle,
     theme: Theme,
 ) -> AnyElement<'static> {
     let sections = OverviewPanel::ALL.map(|section| {
@@ -118,7 +118,7 @@ pub(crate) fn overview(
             title,
             summary,
             mode,
-            focused: ui.focus == section,
+            focused: style.focused && ui.focus == section,
         };
         let body = if mode == PanelMode::Folded {
             None
@@ -145,9 +145,9 @@ pub(crate) fn overview(
             body,
             lay.width,
             lay.panel_height(section, mode),
-            spaced,
+            style.spaced,
             theme,
         )
     });
-    stack(Vec::from(sections), spaced)
+    stack(Vec::from(sections), style.spaced)
 }

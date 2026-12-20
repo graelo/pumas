@@ -10,7 +10,10 @@ use iocraft::prelude::*;
 use crate::{
     backend::frame::SocRows,
     ui::{
-        components::panel::DetailStack, panel_state::TabPanels, theme::Theme, views::two_col_row,
+        components::panel::{DetailStack, PanelStyle},
+        panel_state::TabPanels,
+        theme::Theme,
+        views::two_col_row,
     },
 };
 
@@ -26,9 +29,9 @@ pub(crate) fn soc(
     width: usize,
     theme: Theme,
     state: &TabPanels,
-    spaced: bool,
+    style: PanelStyle,
 ) -> AnyElement<'static> {
-    let mut stack = DetailStack::new(state, width, spaced, theme);
+    let mut stack = DetailStack::new(state, width, style, theme);
     let [panel] = body_rows(rows);
     stack.push(panel, "SoC Information", "", || {
         let body: Vec<_> = rows

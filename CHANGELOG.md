@@ -21,6 +21,9 @@ and this project adheres to
 - Use consistent panel headings across tabs, with one-column left rails,
   accent-colored backgrounds for focused titles, and horizontal rules in compact
   mode.
+- Navigate between panes and the tab bar with the arrow keys. Left and Right
+  switch tabs when the bar is focused, replacing Tab and Shift-Tab. The same
+  accent-colored focus highlight follows the cursor between panes and tabs.
 - Show live thermal pressure in the pinned tab bar.
 
 ### Fixed

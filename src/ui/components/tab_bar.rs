@@ -11,6 +11,7 @@ pub(crate) const TAB_TITLES: [&str; 5] = ["Overview", "CPU", "GPU", "Memory", "S
 
 pub(crate) fn tab_bar(
     active: usize,
+    focused: bool,
     theme: Theme,
     width: usize,
     overflow: &str,
@@ -25,14 +26,18 @@ pub(crate) fn tab_bar(
             segments.push(element! { Text(content: "·", wrap: TextWrap::NoWrap) }.into_any());
         }
         let label = format!(" {title} ");
-        segments.push(if i == active {
-            element! {
+        segments.push(match (i == active, focused) {
+            (true, true) => element! {
+                Text(content: label, color: theme.accent, invert: true, weight: Weight::Bold, wrap: TextWrap::NoWrap)
+            }
+            .into_any(),
+            (true, false) => element! {
                 View(background_color: theme.history_bg) {
                     Text(content: label, color: theme.accent, weight: Weight::Bold, wrap: TextWrap::NoWrap)
                 }
-            }.into_any()
-        } else {
-            element! { Text(content: label, wrap: TextWrap::NoWrap) }.into_any()
+            }
+            .into_any(),
+            (false, _) => element! { Text(content: label, wrap: TextWrap::NoWrap) }.into_any(),
         });
     }
 

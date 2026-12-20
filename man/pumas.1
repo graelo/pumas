@@ -92,10 +92,13 @@ pumas generate-completion zsh > _pumas
 .fi
 .RE
 .SH INTERACTIVE CONTROLS
-Use Tab/Shift-Tab to switch tabs.
-Use Up/Down or k/j to focus a panel, Left to fold it to its heading, or Right
-to expand it.
-The focused panel has an accent-colored title background and left rail.
+Use Up/Down or k/j to move between panel titles.
+Press Up from the first panel to focus the active tab, then Left or Right to
+switch tabs.
+Press Down from the tab bar to focus the first panel.
+On a panel, Left folds it to its heading and Right expands it.
+The focused tab or panel title has an accent-colored background.
+.PP
 Press
 .B c
 to switch between compact mode (a rule after each heading's summary) and

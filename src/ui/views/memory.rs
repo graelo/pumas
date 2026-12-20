@@ -10,7 +10,11 @@ use iocraft::prelude::*;
 
 use crate::{
     backend::frame::{ColorRole, MemLine, MemoryFrame},
-    ui::{components::panel::DetailStack, panel_state::TabPanels, theme::Theme},
+    ui::{
+        components::panel::{DetailStack, PanelStyle},
+        panel_state::TabPanels,
+        theme::Theme,
+    },
 };
 
 /// Map a [`ColorRole`] to its concrete theme color.
@@ -54,10 +58,10 @@ pub(crate) fn memory(
     width: usize,
     theme: Theme,
     state: &TabPanels,
-    spaced: bool,
+    style: PanelStyle,
 ) -> AnyElement<'static> {
     let [vm, sysinfo] = body_rows(f);
-    let mut stack = DetailStack::new(state, width, spaced, theme);
+    let mut stack = DetailStack::new(state, width, style, theme);
     stack.push(
         vm,
         "VM Statistics (Activity Monitor compatible)",

@@ -15,6 +15,7 @@ use crate::{
     backend::frame::{Frame, RenderedHeader, SocRows},
     ui::{
         components::{
+            panel::PanelStyle,
             shortcut_help::shortcut_help,
             tab_bar::{TAB_BAR_ROWS, tab_bar},
             title_bar::{TITLE_BAR_ROWS, title_bar},
@@ -38,6 +39,18 @@ use crate::{
 
 const CHROME_ROWS: u16 = TITLE_BAR_ROWS + TAB_BAR_ROWS;
 const OVERVIEW_TAB: usize = 0;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Navigation {
+    tab: usize,
+    on_tab_bar: bool,
+}
+
+impl Navigation {
+    fn tabs_focused(self, rows: u16) -> bool {
+        self.on_tab_bar || rows == 0
+    }
+}
 
 #[derive(Clone, Default, PartialEq, Eq)]
 struct PanelUi {
@@ -144,9 +157,9 @@ fn detail_panels<'a>(tab: usize, frame: &'a Frame, soc: &SocRows) -> Vec<(&'a st
     }
 }
 
-fn panel_key(
+fn navigation_key(
     key: &KeyEvent,
-    tab: usize,
+    mut navigation: State<Navigation>,
     frame: &Frame,
     soc: &SocRows,
     mut ui: State<PanelUi>,
@@ -159,9 +172,12 @@ fn panel_key(
         modifiers,
         ..
     } = *key;
-    if rows == 0 || kind == KeyEventKind::Release {
+    if kind == KeyEventKind::Release {
         return;
     }
+    let nav = navigation.get();
+    let tab = nav.tab;
+    let tabs_focused = nav.tabs_focused(rows);
     // Some terminals send an uppercase character without a Shift modifier.
     let all_histories = match code {
         KeyCode::Char('Z') => modifiers.is_empty() || modifiers == KeyModifiers::SHIFT,
@@ -183,8 +199,24 @@ fn panel_key(
         ui.set(next);
         return;
     }
+    if tabs_focused && matches!(code, KeyCode::Left | KeyCode::Right) {
+        let tab = if code == KeyCode::Left {
+            tab.saturating_sub(1)
+        } else {
+            (tab + 1).min(NUM_TABS - 1)
+        };
+        navigation.set(Navigation {
+            tab,
+            on_tab_bar: true,
+        });
+        return;
+    }
+    if rows == 0 {
+        return;
+    }
     let forward = match code {
         KeyCode::Down | KeyCode::Char('j') => Some(true),
+        _ if tabs_focused => return,
         KeyCode::Up | KeyCode::Char('k') => Some(false),
         KeyCode::Left | KeyCode::Right if kind == KeyEventKind::Press => None,
         KeyCode::Char('z') if tab == OVERVIEW_TAB && kind == KeyEventKind::Press => None,
@@ -196,7 +228,23 @@ fn panel_key(
     let current = next.focus(tab).min(sections.len() - 1);
     let in_view = scroll.get()[tab].visible_rows(rows);
     let heading_visible = in_view.contains(&sections[current].start);
-    if let Some(forward) = forward {
+    if tabs_focused {
+        next.set_focus(tab, 0);
+        reveal_section(scroll, tab, rows, &sections[0]);
+        navigation.set(Navigation {
+            tab,
+            on_tab_bar: false,
+        });
+    } else if let Some(forward) = forward {
+        if !forward && current == 0 {
+            // Even if paging hid the first heading, Up can reach the tab bar
+            // without resetting this tab's scroll position.
+            navigation.set(Navigation {
+                tab,
+                on_tab_bar: true,
+            });
+            return;
+        }
         let focus = focus_step(&sections, &in_view, current, forward);
         next.set_focus(tab, focus);
         if focus != current || !heading_visible {
@@ -241,7 +289,7 @@ pub(crate) fn PumasApp(
     let theme = props.theme;
 
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
-    let mut tab = hooks.use_state(|| OVERVIEW_TAB);
+    let navigation = hooks.use_state(Navigation::default);
     let scroll = hooks.use_state(|| [TabScroll::default(); NUM_TABS]);
     let startup = props.settings.take();
     let panel_ui = hooks.use_state(|| {
@@ -308,7 +356,7 @@ pub(crate) fn PumasApp(
         should_exit.set(true);
     });
 
-    // Arrow keys and j/k move panel focus; paging and the wheel stay independent.
+    // Movement and focus are independent from paging and the wheel.
     hooks.use_terminal_events(move |event| {
         if help_open.get() {
             if matches!(
@@ -352,14 +400,13 @@ pub(crate) fn PumasApp(
             help_open.set(true);
             return;
         }
-        let active = tab.get();
-        scroll_event(scroll, active, CHROME_ROWS, height, &event);
+        scroll_event(scroll, navigation.get().tab, CHROME_ROWS, height, &event);
         if let TerminalEvent::Key(key) = &event
             && let Some(frame) = frame_state.read().as_ref()
         {
-            panel_key(
+            navigation_key(
                 key,
-                active,
+                navigation,
                 frame,
                 &soc_rows.read(),
                 panel_ui,
@@ -381,18 +428,6 @@ pub(crate) fn PumasApp(
                 KeyCode::Char('q') | KeyCode::Char('x') | KeyCode::Esc => should_exit.set(true),
                 KeyCode::Char('c') if modifiers.contains(KeyModifiers::CONTROL) => {
                     should_exit.set(true);
-                }
-                KeyCode::BackTab => {
-                    let i = tab.get();
-                    tab.set(if i == 0 { NUM_TABS - 1 } else { i - 1 });
-                }
-                KeyCode::Tab => {
-                    let step = if modifiers.contains(KeyModifiers::SHIFT) {
-                        NUM_TABS - 1
-                    } else {
-                        1
-                    };
-                    tab.set((tab.get() + step) % NUM_TABS);
                 }
                 _ => {}
             }
@@ -420,20 +455,26 @@ pub(crate) fn PumasApp(
         .into_any();
     };
 
-    let active = tab.get();
+    let nav = navigation.get();
+    let active = nav.tab;
+    let tabs_focused = nav.tabs_focused(rows);
     let tab_scroll = scroll.get()[active];
     let body = (rows > 0).then(|| {
         let ui = panel_ui.read();
+        let style = PanelStyle {
+            spaced: ui.spaced,
+            focused: !tabs_focused,
+        };
         let content = if active == OVERVIEW_TAB {
             let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview);
-            overview(&frame.overview, &lay, ui.overview, ui.spaced, theme)
+            overview(&frame.overview, &lay, ui.overview, style, theme)
         } else {
             let state = &ui.details[active - 1];
             match active {
-                1 => cpu(&frame.cpu, w, theme, state, ui.spaced),
-                2 => gpu(&frame.gpu, w, theme, state, ui.spaced),
-                3 => memory(&frame.memory, w, theme, state, ui.spaced),
-                _ => soc(&soc_rows.read(), w, theme, state, ui.spaced),
+                1 => cpu(&frame.cpu, w, theme, state, style),
+                2 => gpu(&frame.gpu, w, theme, state, style),
+                3 => memory(&frame.memory, w, theme, state, style),
+                _ => soc(&soc_rows.read(), w, theme, state, style),
             }
         };
         viewport(content, rows, active, scroll)
@@ -441,7 +482,7 @@ pub(crate) fn PumasApp(
     let hint = if rows > 0 { tab_scroll.hint(rows) } else { "" };
     let chrome = vec![
         title_bar(program_name, machine_desc, theme.accent, w, &notice.read()),
-        tab_bar(active, theme, w, hint, &frame.thermals),
+        tab_bar(active, tabs_focused, theme, w, hint, &frame.thermals),
     ];
 
     let help = help_open

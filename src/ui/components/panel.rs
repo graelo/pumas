@@ -9,6 +9,13 @@ use crate::ui::{
     theme::Theme,
 };
 
+/// Presentation shared by all panes in a tab.
+#[derive(Clone, Copy)]
+pub(crate) struct PanelStyle {
+    pub(crate) spaced: bool,
+    pub(crate) focused: bool,
+}
+
 pub(crate) struct Heading<'a> {
     pub(crate) title: &'a str,
     pub(crate) summary: &'a str,
@@ -113,17 +120,17 @@ pub(crate) fn stack(panels: Vec<AnyElement<'static>>, spaced: bool) -> AnyElemen
 pub(crate) struct DetailStack<'a> {
     state: &'a TabPanels,
     width: usize,
-    spaced: bool,
+    style: PanelStyle,
     theme: Theme,
     panels: Vec<AnyElement<'static>>,
 }
 
 impl<'a> DetailStack<'a> {
-    pub(crate) fn new(state: &'a TabPanels, width: usize, spaced: bool, theme: Theme) -> Self {
+    pub(crate) fn new(state: &'a TabPanels, width: usize, style: PanelStyle, theme: Theme) -> Self {
         Self {
             state,
             width,
-            spaced,
+            style,
             theme,
             panels: Vec::new(),
         }
@@ -146,7 +153,7 @@ impl<'a> DetailStack<'a> {
             } else {
                 PanelMode::History
             },
-            focused: index == self.state.focus,
+            focused: self.style.focused && index == self.state.focus,
         };
         let rows = if folded { 1 } else { 1 + rows };
         self.panels.push(panel(
@@ -154,12 +161,12 @@ impl<'a> DetailStack<'a> {
             (!folded).then(body),
             self.width,
             rows,
-            self.spaced,
+            self.style.spaced,
             self.theme,
         ));
     }
 
     pub(crate) fn finish(self) -> AnyElement<'static> {
-        stack(self.panels, self.spaced)
+        stack(self.panels, self.style.spaced)
     }
 }

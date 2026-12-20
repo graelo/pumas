@@ -39,11 +39,13 @@ to gather metrics.
 sudo pumas run
 ```
 
-Use `Tab`/`Shift-Tab` to switch tabs and `↑`/`↓` or `k`/`j` to focus a panel.
-The focused panel has an accent-colored title background and left rail. Use `←`
-to fold the panel to its heading or `→` to expand it. On all tabs, `c` switches
-between compact mode (a rule after each heading's summary) and spaced mode (one
-blank line between panels).
+Use `↑`/`↓` or `k`/`j` to move between panel titles. Press `↑` from the first
+panel to focus the active tab, then `←`/`→` to switch tabs. Press `↓` from the
+tab bar to focus the first panel. On a panel, `←` folds it to its heading and
+`→` expands it. The focused tab or panel title has an accent-colored background.
+
+On all tabs, `c` switches between compact mode (a rule after each heading's
+summary) and spaced mode (one blank line between panels).
 
 In Overview, press `z` to toggle history for the focused, expanded panel. Use
 `Shift+Z` to hide all Overview histories and restore your previous choices on

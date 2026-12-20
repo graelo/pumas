@@ -16,6 +16,7 @@ use crate::backend::frame::{
     MemoryFrame, Meter, OverviewFrame, RenderedHeader, SocRows, SparkText, Thermals,
 };
 use crate::ui::app_root::PumasApp;
+use crate::ui::components::panel::PanelStyle;
 use crate::ui::components::tab_bar::tab_bar;
 use crate::ui::components::title_bar::title_bar;
 use crate::ui::layout::{OverviewLayout, PANEL_RAIL_WIDTH};
@@ -79,6 +80,13 @@ fn fixture() -> OverviewFrame {
     }
 }
 
+fn panel_style(spaced: bool) -> PanelStyle {
+    PanelStyle {
+        spaced,
+        focused: true,
+    }
+}
+
 fn thermals_fixture() -> Thermals {
     Thermals {
         pressure: "Nominal".into(),
@@ -102,7 +110,7 @@ fn title_bar_snapshot() {
 #[test]
 fn tab_bar_overview_active_snapshot() {
     let theme = Theme::default();
-    let mut el = tab_bar(0, theme, 120, "", &thermals_fixture());
+    let mut el = tab_bar(0, false, theme, 120, "", &thermals_fixture());
     let canvas = el.render(Some(120));
     assert_flat_snapshot("tab_bar_overview", &canvas.to_string());
     for col in 0..10 {
@@ -119,8 +127,35 @@ fn tab_bar_overview_active_snapshot() {
 }
 
 #[test]
+fn focused_tab_matches_the_pane_title_style() {
+    let theme = Theme {
+        accent: Color::AnsiValue(141),
+        ..Theme::default()
+    };
+    let canvas = tab_bar(1, true, theme, 120, "", &thermals_fixture()).render(Some(120));
+    // The CPU label (including padding) follows " Overview " and a separator.
+    for col in 11..16 {
+        let cell = canvas.cell(col, 0).unwrap();
+        let style = cell.text_style().unwrap();
+        assert_eq!(style.weight, Weight::Bold);
+        assert_eq!(style.color, Some(theme.accent));
+        assert!(style.invert);
+        assert!(!style.underline);
+        assert_eq!(cell.background_color, None);
+    }
+    assert!(!canvas.cell(1, 0).unwrap().text_style().unwrap().invert);
+}
+
+#[test]
 fn narrow_tab_bar_prioritizes_overflow_over_thermal_status() {
-    let el = tab_bar(0, Theme::default(), 47, "↓ more", &thermals_fixture());
+    let el = tab_bar(
+        0,
+        false,
+        Theme::default(),
+        47,
+        "↓ more",
+        &thermals_fixture(),
+    );
     let text = render_to_text(el, 47);
     assert!(text.contains("Overview · CPU · GPU · Memory · SoC"));
     assert!(text.contains("↓ more"));
@@ -153,7 +188,10 @@ fn overview_wide_snapshot() {
 
 fn overview_text(f: &OverviewFrame, width: usize, rows: usize, ui: OverviewUi) -> String {
     let lay = OverviewLayout::for_frame(width, rows, f);
-    render_to_text(overview(f, &lay, ui, false, Theme::default()), width)
+    render_to_text(
+        overview(f, &lay, ui, panel_style(false), Theme::default()),
+        width,
+    )
 }
 
 #[test]
@@ -182,7 +220,8 @@ fn pane_rails_and_title_focus_in_both_layouts() {
     ui.focus = OverviewPanel::Cpu;
     let left = PANEL_RAIL_WIDTH as usize;
     for spaced in [false, true] {
-        let canvas = overview(&f, &layout, ui, spaced, theme).render(Some(layout.width));
+        let canvas =
+            overview(&f, &layout, ui, panel_style(spaced), theme).render(Some(layout.width));
         let sections = layout.sections(ui, spaced);
         for (panel, title) in [
             (OverviewPanel::Cpu, "CPU Clusters"),
@@ -242,7 +281,10 @@ fn compact_rules_fill_only_the_space_after_the_heading() {
     let mut ui = OverviewUi::default();
     ui.toggle_history();
     for spaced in [false, true] {
-        let output = render_to_text(overview(&f, &layout, ui, spaced, theme), layout.width);
+        let output = render_to_text(
+            overview(&f, &layout, ui, panel_style(spaced), theme),
+            layout.width,
+        );
         let lines: Vec<_> = output.lines().collect();
         let sections = layout.sections(ui, spaced);
         let heading = lines[0].trim_end();
@@ -294,7 +336,7 @@ fn overview_paints_full_history_background_with_empty_or_partial_data() {
     f.package.spark.clear();
     let layout = OverviewLayout::for_frame(120, 40, &f);
     let ui = OverviewUi::default();
-    let canvas = overview(&f, &layout, ui, false, theme).render(Some(layout.width));
+    let canvas = overview(&f, &layout, ui, panel_style(false), theme).render(Some(layout.width));
     let sections = layout.sections(ui, false);
     let gpu_top = sections[OverviewPanel::GpuAne.index()].start + 3;
     let left = PANEL_RAIL_WIDTH as usize;
@@ -409,7 +451,13 @@ fn resize_and_scroll_tab_bodies() {
         );
         let tall = overview_text(&overview_frame, 120, 33, ui);
         let cpu_body = render_to_text(
-            cpu(&cpu_frame, 120, theme, &TabPanels::default(), false),
+            cpu(
+                &cpu_frame,
+                120,
+                theme,
+                &TabPanels::default(),
+                panel_style(false),
+            ),
             120,
         );
 
@@ -467,13 +515,14 @@ fn resize_and_scroll_tab_bodies() {
 
         // Tabs keep separate offsets. Paging goes through a tall CPU panel,
         // not just between panels, and can reach the last line of the table.
-        key(KeyCode::Tab);
+        key(KeyCode::Up);
+        key(KeyCode::Right);
         body_matches(&mut frames, &cpu_body, 10, 0, "↓ more").await;
         key(KeyCode::PageDown);
         body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
-        key(KeyCode::BackTab);
+        key(KeyCode::Left);
         body_matches(&mut frames, &compact, 10, 7, "↑ more").await;
-        key(KeyCode::Tab);
+        key(KeyCode::Right);
         body_matches(&mut frames, &cpu_body, 10, 9, "↑↓ more").await;
         for offset in [18, 27, 28] {
             key(KeyCode::PageDown);
@@ -484,6 +533,8 @@ fn resize_and_scroll_tab_bodies() {
             };
             body_matches(&mut frames, &cpu_body, 10, offset, hint).await;
         }
+        key(KeyCode::Down);
+        body_matches(&mut frames, &cpu_body, 10, 0, "↓ more").await;
     });
 }
 
@@ -606,6 +657,103 @@ async fn wait_for_text(frames: &mut (impl Stream<Item = Canvas> + Unpin), needle
     .await
 }
 
+// Read the actual cursor styling: comparing plain text would miss duplicate
+// highlights or a focus move that did not change layout.
+async fn focus_matches(frames: &mut (impl Stream<Item = Canvas> + Unpin), expected: &str) {
+    smol::future::race(
+        async {
+            while let Some(canvas) = frames.next().await {
+                if canvas
+                    .to_string()
+                    .contains("Shortcuts · press any key to close")
+                {
+                    continue;
+                }
+                let mut highlighted = String::new();
+                for y in 0..canvas.height() {
+                    for x in 0..canvas.width() {
+                        if let Some(cell) = canvas.cell(x, y)
+                            && cell.text_style().is_some_and(|style| style.invert)
+                            && let Some(glyph) = cell.text()
+                        {
+                            highlighted.push_str(glyph);
+                        }
+                    }
+                }
+                if highlighted.trim() == expected {
+                    return;
+                }
+            }
+            panic!("the mock UI exited before focusing {expected:?}");
+        },
+        async {
+            smol::Timer::after(Duration::from_secs(3)).await;
+            panic!("expected only {expected:?} to be focused");
+        },
+    )
+    .await;
+}
+
+#[test]
+fn arrow_navigation_moves_one_cursor_between_the_tab_bar_and_panes() {
+    smol::block_on(async {
+        let overview_frame = fixture();
+        let (tx, rx) = smol::channel::unbounded();
+        tx.try_send(Frame {
+            thermals: thermals_fixture(),
+            overview: overview_frame.clone(),
+            cpu: cpu_fixture(),
+            gpu: gpu_fixture(),
+            memory: memory_fixture(),
+        })
+        .unwrap();
+        let (events, event_rx) = smol::channel::unbounded();
+        let header = RenderedHeader {
+            program_name: "Pumas fixture".into(),
+            ..Default::default()
+        };
+        let mut app =
+            element!(PumasApp(rx: Some(rx), header: Some(header), theme: Theme::default()));
+        let mut frames = app.mock_terminal_render_loop(MockTerminalConfig::with_events(event_rx));
+        let key = |code| {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap()
+        };
+        let rows = 28;
+        events.try_send(TerminalEvent::Resize(120, 31)).unwrap();
+        focus_matches(&mut frames, "CPU Clusters").await;
+
+        let mut ui = OverviewUi::default();
+        // Tab and BackTab are no longer shortcuts. The next arrow still acts
+        // on the Overview pane in both cases.
+        key(KeyCode::Tab);
+        key(KeyCode::Left);
+        ui.set_folded(true);
+        let folded = overview_text(&overview_frame, 120, rows, ui);
+        body_matches(&mut frames, &folded, rows, 0, "").await;
+        key(KeyCode::BackTab);
+        key(KeyCode::Right);
+        ui.set_folded(false);
+        let expanded = overview_text(&overview_frame, 120, rows, ui);
+        body_matches(&mut frames, &expanded, rows, 0, "").await;
+
+        for (code, expected) in [
+            (KeyCode::Up, "Overview"),
+            (KeyCode::Right, "CPU"),
+            (KeyCode::Down, "P0-Cluster"),
+            (KeyCode::Down, "P1-Cluster"),
+            (KeyCode::Up, "P0-Cluster"),
+            (KeyCode::Up, "CPU"),
+            (KeyCode::Left, "Overview"),
+            (KeyCode::Down, "CPU Clusters"),
+        ] {
+            key(code);
+            focus_matches(&mut frames, expected).await;
+        }
+    });
+}
+
 #[test]
 fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() {
     smol::block_on(async {
@@ -642,10 +790,12 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
         assert!(help.contains("Shift+Z             Hide / restore all Overview histories"));
         assert!(help.contains("Ctrl+S              Save panel and spacing preferences"));
         assert!(!help.contains("Toggle panel folding"));
-        // Tab closes the overlay, but does not change tabs until pressed again.
-        key(KeyCode::Tab);
-        body_matches(&mut frames, &normal, 28, 0, "").await;
-        key(KeyCode::Tab);
+        // Up closes the overlay without moving focus to the tab bar.
+        key(KeyCode::Up);
+        focus_matches(&mut frames, "CPU Clusters").await;
+        key(KeyCode::Up);
+        focus_matches(&mut frames, "Overview").await;
+        key(KeyCode::Right);
         body_matches(
             &mut frames,
             &render_to_text(
@@ -654,7 +804,7 @@ fn shortcuts_overlay_consumes_the_dismissal_key_and_thermal_status_stays_live() 
                     120,
                     Theme::default(),
                     &TabPanels::default(),
-                    false,
+                    panel_style(false),
                 ),
                 120,
             ),
@@ -716,7 +866,7 @@ fn detail_tabs_share_folding_and_global_spacing() {
                     &frame.overview,
                     &layout,
                     OverviewUi::default(),
-                    spaced,
+                    panel_style(spaced),
                     theme,
                 ),
                 120,
@@ -731,9 +881,11 @@ fn detail_tabs_share_folding_and_global_spacing() {
 
         let mut cpu_state = TabPanels::default();
         let cpu_at = |state: &TabPanels, spaced| {
-            render_to_text(cpu(&frame.cpu, 120, theme, state, spaced), 120)
+            render_to_text(cpu(&frame.cpu, 120, theme, state, panel_style(spaced)), 120)
         };
-        key(KeyCode::Tab);
+        for code in [KeyCode::Up, KeyCode::Right, KeyCode::Down] {
+            key(code);
+        }
         body_matches(&mut frames, &cpu_at(&cpu_state, true), rows, 0, "").await;
         key(KeyCode::Char('j'));
         key(KeyCode::Left);
@@ -756,48 +908,59 @@ fn detail_tabs_share_folding_and_global_spacing() {
         body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
 
         let mut other = TabPanels::default();
-        key(KeyCode::Tab);
+        for code in [KeyCode::Up, KeyCode::Up, KeyCode::Right] {
+            key(code);
+        }
         body_matches(
             &mut frames,
-            &render_to_text(gpu(&frame.gpu, 120, theme, &other, false), 120),
+            &render_to_text(gpu(&frame.gpu, 120, theme, &other, panel_style(false)), 120),
             rows,
             0,
             "",
         )
         .await;
-        key(KeyCode::Tab);
+        key(KeyCode::Right);
         body_matches(
             &mut frames,
-            &render_to_text(memory(&frame.memory, 120, theme, &other, false), 120),
+            &render_to_text(
+                memory(&frame.memory, 120, theme, &other, panel_style(false)),
+                120,
+            ),
             rows,
             0,
             "",
         )
         .await;
-        key(KeyCode::Tab);
+        key(KeyCode::Right);
         body_matches(
             &mut frames,
-            &render_to_text(soc(&soc_rows, 120, theme, &other, false), 120),
+            &render_to_text(soc(&soc_rows, 120, theme, &other, panel_style(false)), 120),
             rows,
             0,
             "",
         )
         .await;
+        key(KeyCode::Down);
         key(KeyCode::Left);
         other.set_folded("soc", true);
         body_matches(
             &mut frames,
-            &render_to_text(soc(&soc_rows, 120, theme, &other, false), 120),
+            &render_to_text(soc(&soc_rows, 120, theme, &other, panel_style(false)), 120),
             rows,
             0,
             "",
         )
         .await;
-        key(KeyCode::Tab);
+        key(KeyCode::Up);
+        for _ in 0..4 {
+            key(KeyCode::Left);
+        }
         body_matches(&mut frames, &compact, rows, 0, "").await;
-        key(KeyCode::Tab);
+        key(KeyCode::Right);
         body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
-        key(KeyCode::Right); // CPU remembers which panel was focused before switching tabs.
+        key(KeyCode::Down); // Start at P0 on re-entry.
+        key(KeyCode::Down); // P1 is still folded.
+        key(KeyCode::Right);
         cpu_state.set_folded("P1-Cluster", false);
         body_matches(&mut frames, &cpu_at(&cpu_state, false), rows, 0, "").await;
     });
@@ -841,12 +1004,18 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         key(KeyCode::Left);
         key(KeyCode::Char('Z'));
         key(KeyCode::Char('c'));
-        key(KeyCode::Tab);
-        key(KeyCode::Down);
-        key(KeyCode::Left);
+        for code in [
+            KeyCode::Up,
+            KeyCode::Right,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::Left,
+        ] {
+            key(code);
+        }
         let mut detail = TabPanels::default();
         detail.set_folded("P1-Cluster", true);
-        let folded = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
+        let folded = render_to_text(cpu(&frame.cpu, 120, theme, &detail, panel_style(true)), 120);
         body_matches(&mut frames, &folded, rows, 0, "").await;
         assert!(!path.exists(), "settings save only on explicit request");
         events.try_send(save.clone()).unwrap();
@@ -891,28 +1060,31 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         overview_ui.set_folded(true);
         let layout = OverviewLayout::for_frame(120, rows, &frame.overview);
         let restored = render_to_text(
-            overview(&frame.overview, &layout, overview_ui, true, theme),
+            overview(
+                &frame.overview,
+                &layout,
+                overview_ui,
+                panel_style(true),
+                theme,
+            ),
             120,
         );
         body_matches(&mut frames, &restored, rows, 0, "").await;
-        events
-            .try_send(TerminalEvent::Key(KeyEvent::new(
-                KeyEventKind::Press,
-                KeyCode::Tab,
-            )))
-            .unwrap();
-        let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
+        for code in [KeyCode::Up, KeyCode::Right] {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap();
+        }
+        let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, panel_style(true)), 120);
         body_matches(&mut frames, &restored, rows, 0, "").await;
-        // Focus defaults to P0, not the previously focused P1. Folding it
-        // therefore leaves both panels folded.
-        events
-            .try_send(TerminalEvent::Key(KeyEvent::new(
-                KeyEventKind::Press,
-                KeyCode::Left,
-            )))
-            .unwrap();
+        // Entering the body focuses P0. Folding it leaves both panels folded.
+        for code in [KeyCode::Down, KeyCode::Left] {
+            events
+                .try_send(TerminalEvent::Key(KeyEvent::new(KeyEventKind::Press, code)))
+                .unwrap();
+        }
         detail.set_folded("P0-Cluster", true);
-        let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, true), 120);
+        let restored = render_to_text(cpu(&frame.cpu, 120, theme, &detail, panel_style(true)), 120);
         body_matches(&mut frames, &restored, rows, 0, "").await;
     });
 }
@@ -995,7 +1167,7 @@ fn cpu_fixture() -> CpuFrame {
 fn cpu_snapshot() {
     let theme = Theme::default();
     let f = cpu_fixture();
-    let el = cpu(&f, 120, theme, &TabPanels::default(), false);
+    let el = cpu(&f, 120, theme, &TabPanels::default(), panel_style(false));
     assert_flat_snapshot("cpu", &render_to_text(el, 120));
 }
 
@@ -1036,7 +1208,7 @@ fn gpu_fixture() -> GpuFrame {
 fn gpu_snapshot() {
     let theme = Theme::default();
     let f = gpu_fixture();
-    let el = gpu(&f, 120, theme, &TabPanels::default(), false);
+    let el = gpu(&f, 120, theme, &TabPanels::default(), panel_style(false));
     assert_flat_snapshot("gpu", &render_to_text(el, 120));
 }
 
@@ -1117,7 +1289,7 @@ fn memory_fixture() -> MemoryFrame {
 fn memory_snapshot() {
     let theme = Theme::default();
     let f = memory_fixture();
-    let el = memory(&f, 120, theme, &TabPanels::default(), false);
+    let el = memory(&f, 120, theme, &TabPanels::default(), panel_style(false));
     assert_flat_snapshot("memory", &render_to_text(el, 120));
 }
 
@@ -1142,6 +1314,6 @@ fn soc_fixture() -> SocRows {
 fn soc_snapshot() {
     let theme = Theme::default();
     let rows = soc_fixture();
-    let el = soc(&rows, 120, theme, &TabPanels::default(), false);
+    let el = soc(&rows, 120, theme, &TabPanels::default(), panel_style(false));
     assert_flat_snapshot("soc", &render_to_text(el, 120));
 }
