@@ -163,6 +163,29 @@ fn narrow_tab_bar_prioritizes_overflow_over_thermal_status() {
 }
 
 #[test]
+fn narrow_tab_bar_keeps_the_active_label_visible() {
+    let theme = Theme::default();
+    for (active, width, row, focused) in [
+        (0, 32, " Overview · CPU · GPU · Memory ›", "Overview"),
+        (4, 32, "‹ CPU · GPU · Memory · SoC", "SoC"),
+        (2, 7, "‹ GPU ›", "GPU"),
+        (3, 3, "Me…", "Me…"),
+        (3, 1, "M", "M"),
+    ] {
+        let canvas =
+            tab_bar(active, true, theme, width, "", &thermals_fixture()).render(Some(width));
+        let output = canvas.to_string();
+        assert_eq!(output.lines().next().unwrap().trim_end(), row);
+        let highlighted: String = (0..width)
+            .filter_map(|x| canvas.cell(x, 0))
+            .filter(|cell| cell.text_style().is_some_and(|style| style.invert))
+            .filter_map(|cell| cell.text())
+            .collect();
+        assert_eq!(highlighted.trim(), focused);
+    }
+}
+
+#[test]
 fn splash_snapshot() {
     let el = splash(120, 40);
     assert_snapshot("splash", &render_to_text(el, 120));
@@ -187,11 +210,8 @@ fn overview_wide_snapshot() {
 }
 
 fn overview_text(f: &OverviewFrame, width: usize, rows: usize, ui: OverviewUi) -> String {
-    let lay = OverviewLayout::for_frame(width, rows, f);
-    render_to_text(
-        overview(f, &lay, ui, panel_style(false), Theme::default()),
-        width,
-    )
+    let lay = OverviewLayout::for_frame(width, rows, f, false);
+    render_to_text(overview(f, &lay, ui, true, Theme::default()), width)
 }
 
 #[test]
@@ -213,16 +233,15 @@ fn pane_rails_and_title_focus_in_both_layouts() {
         ..Theme::default()
     };
     let f = fixture();
-    let layout = OverviewLayout::for_frame(120, 27, &f);
     let mut ui = OverviewUi::default();
     ui.focus = OverviewPanel::GpuAne;
     ui.set_folded(true);
     ui.focus = OverviewPanel::Cpu;
     let left = PANEL_RAIL_WIDTH as usize;
     for spaced in [false, true] {
-        let canvas =
-            overview(&f, &layout, ui, panel_style(spaced), theme).render(Some(layout.width));
-        let sections = layout.sections(ui, spaced);
+        let layout = OverviewLayout::for_frame(120, 27, &f, spaced);
+        let canvas = overview(&f, &layout, ui, true, theme).render(Some(layout.width));
+        let sections = layout.sections(ui);
         for (panel, title) in [
             (OverviewPanel::Cpu, "CPU Clusters"),
             (OverviewPanel::GpuAne, "GPU & ANE"),
@@ -277,16 +296,13 @@ fn pane_rails_and_title_focus_in_both_layouts() {
 fn compact_rules_fill_only_the_space_after_the_heading() {
     let f = fixture();
     let theme = Theme::default();
-    let layout = OverviewLayout::for_frame(120, 40, &f);
     let mut ui = OverviewUi::default();
     ui.toggle_history();
     for spaced in [false, true] {
-        let output = render_to_text(
-            overview(&f, &layout, ui, panel_style(spaced), theme),
-            layout.width,
-        );
+        let layout = OverviewLayout::for_frame(120, 40, &f, spaced);
+        let output = render_to_text(overview(&f, &layout, ui, true, theme), layout.width);
         let lines: Vec<_> = output.lines().collect();
-        let sections = layout.sections(ui, spaced);
+        let sections = layout.sections(ui);
         let heading = lines[0].trim_end();
         let summary = format!("╷CPU Clusters  {}  history off", f.cpu_summary);
         if spaced {
@@ -314,7 +330,7 @@ fn overview_reserves_history_rows_without_blank_cluster_gaps() {
         let output = overview_text(&f, 120, available_rows, OverviewUi::default());
         assert_eq!(output.lines().count(), expected_rows);
         assert!(!output.contains("Thermals"));
-        let layout = OverviewLayout::for_frame(120, available_rows, &f);
+        let layout = OverviewLayout::for_frame(120, available_rows, &f, false);
         let s_heading = 1 + 2 + layout.spark_height;
         assert!(
             output
@@ -334,10 +350,10 @@ fn overview_paints_full_history_background_with_empty_or_partial_data() {
     f.gpu.spark_max = 1;
     f.ane.spark.clear();
     f.package.spark.clear();
-    let layout = OverviewLayout::for_frame(120, 40, &f);
+    let layout = OverviewLayout::for_frame(120, 40, &f, false);
     let ui = OverviewUi::default();
-    let canvas = overview(&f, &layout, ui, panel_style(false), theme).render(Some(layout.width));
-    let sections = layout.sections(ui, false);
+    let canvas = overview(&f, &layout, ui, true, theme).render(Some(layout.width));
+    let sections = layout.sections(ui);
     let gpu_top = sections[OverviewPanel::GpuAne.index()].start + 3;
     let left = PANEL_RAIL_WIDTH as usize;
     let gap = left + layout.left_width;
@@ -449,6 +465,12 @@ fn resize_and_scroll_tab_bodies() {
                 .last()
                 .is_some_and(|line| line.contains('█'))
         );
+        let spaced_layout = OverviewLayout::for_frame(120, 27, &overview_frame, true);
+        let spaced_at_reported_size = render_to_text(
+            overview(&overview_frame, &spaced_layout, ui, true, theme),
+            120,
+        );
+        assert_eq!(spaced_at_reported_size.lines().count(), 25);
         let tall = overview_text(&overview_frame, 120, 33, ui);
         let cpu_body = render_to_text(
             cpu(
@@ -493,6 +515,10 @@ fn resize_and_scroll_tab_bodies() {
 
         // At #134's reproduction size the whole dashboard now fits.
         resize(30);
+        body_matches(&mut frames, &at_reported_size, 27, 0, "").await;
+        key(KeyCode::Char('c'));
+        body_matches(&mut frames, &spaced_at_reported_size, 27, 0, "").await;
+        key(KeyCode::Char('c'));
         body_matches(&mut frames, &at_reported_size, 27, 0, "").await;
 
         // A shorter window still scrolls to the last chart.
@@ -751,6 +777,20 @@ fn arrow_navigation_moves_one_cursor_between_the_tab_bar_and_panes() {
             key(code);
             focus_matches(&mut frames, expected).await;
         }
+
+        // Moving right reveals tabs that cannot all fit at this width.
+        events.try_send(TerminalEvent::Resize(20, 31)).unwrap();
+        for (code, expected) in [
+            (KeyCode::Up, "Overview"),
+            (KeyCode::Right, "CPU"),
+            (KeyCode::Right, "GPU"),
+            (KeyCode::Right, "Memory"),
+            (KeyCode::Right, "SoC"),
+            (KeyCode::Left, "Memory"),
+        ] {
+            key(code);
+            focus_matches(&mut frames, expected).await;
+        }
     });
 }
 
@@ -859,16 +899,10 @@ fn detail_tabs_share_folding_and_global_spacing() {
         };
         let rows = 40;
         events.try_send(TerminalEvent::Resize(120, 43)).unwrap();
-        let layout = OverviewLayout::for_frame(120, rows, &frame.overview);
         let overview_at = |spaced| {
+            let layout = OverviewLayout::for_frame(120, rows, &frame.overview, spaced);
             render_to_text(
-                overview(
-                    &frame.overview,
-                    &layout,
-                    OverviewUi::default(),
-                    panel_style(spaced),
-                    theme,
-                ),
+                overview(&frame.overview, &layout, OverviewUi::default(), true, theme),
                 120,
             )
         };
@@ -1058,15 +1092,9 @@ fn ctrl_s_saves_only_preferences_and_a_new_app_restores_them() {
         let mut overview_ui = OverviewUi::default();
         overview_ui.toggle_history();
         overview_ui.set_folded(true);
-        let layout = OverviewLayout::for_frame(120, rows, &frame.overview);
+        let layout = OverviewLayout::for_frame(120, rows, &frame.overview, true);
         let restored = render_to_text(
-            overview(
-                &frame.overview,
-                &layout,
-                overview_ui,
-                panel_style(true),
-                theme,
-            ),
+            overview(&frame.overview, &layout, overview_ui, true, theme),
             120,
         );
         body_matches(&mut frames, &restored, rows, 0, "").await;

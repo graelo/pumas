@@ -114,9 +114,13 @@ impl PanelUi {
         rows: u16,
     ) -> Vec<Range<usize>> {
         if tab == OVERVIEW_TAB {
-            let layout =
-                OverviewLayout::for_frame(usize::from(width), usize::from(rows), &frame.overview);
-            return layout.sections(self.overview, self.spaced);
+            let layout = OverviewLayout::for_frame(
+                usize::from(width),
+                usize::from(rows),
+                &frame.overview,
+                self.spaced,
+            );
+            return layout.sections(self.overview);
         }
         self.details[tab - 1].sections(details, self.spaced)
     }
@@ -461,14 +465,14 @@ pub(crate) fn PumasApp(
     let tab_scroll = scroll.get()[active];
     let body = (rows > 0).then(|| {
         let ui = panel_ui.read();
-        let style = PanelStyle {
-            spaced: ui.spaced,
-            focused: !tabs_focused,
-        };
         let content = if active == OVERVIEW_TAB {
-            let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview);
-            overview(&frame.overview, &lay, ui.overview, style, theme)
+            let lay = OverviewLayout::for_frame(w, usize::from(rows), &frame.overview, ui.spaced);
+            overview(&frame.overview, &lay, ui.overview, !tabs_focused, theme)
         } else {
+            let style = PanelStyle {
+                spaced: ui.spaced,
+                focused: !tabs_focused,
+            };
             let state = &ui.details[active - 1];
             match active {
                 1 => cpu(&frame.cpu, w, theme, state, style),

@@ -75,22 +75,27 @@ pub(crate) struct OverviewLayout {
     pub gap: usize,
     /// Height in rows of each Overview sparkline.
     pub spark_height: usize,
+    /// Whether to leave one blank row between panes.
+    pub spaced: bool,
     cluster_bands: usize,
 }
 
 impl OverviewLayout {
     /// Compute geometry for the dimensions below the tab bar and the given
     /// numbers of efficiency, performance, and super clusters.
-    fn new(width: usize, rows: usize, n_e: usize, n_p: usize, n_s: usize) -> Self {
+    fn new(width: usize, rows: usize, cluster_counts: [usize; 3], spaced: bool) -> Self {
         let content_width = panel_content_width(width);
         let gap = GAP.min(content_width);
         let paired = content_width - gap;
         let left_width = paired.div_ceil(2);
 
-        let cluster_bands = num_blocks_for(n_e) + num_blocks_for(n_p) + num_blocks_for(n_s);
-        // Size against all-visible sections so folding or hiding history frees
-        // rows without changing any other chart's scale. Below the minimum,
-        // keep one chart row and scroll.
+        let cluster_bands = cluster_counts.into_iter().map(num_blocks_for).sum();
+        // Headings remain visible even when folded, so their gaps always count.
+        let gap_rows = usize::from(spaced) * (OverviewPanel::ALL.len() - 1);
+        let pane_rows = rows.saturating_sub(gap_rows);
+        // Size against all-visible panes so folding or hiding history frees
+        // rows without resizing the other charts. Keep one chart row if the
+        // space is too short to fit all panes.
         let spark_height = [4, 3, 2]
             .into_iter()
             .find(|&spark| {
@@ -98,7 +103,7 @@ impl OverviewLayout {
                     .into_iter()
                     .map(|panel| panel_rows(panel, PanelMode::History, cluster_bands, spark))
                     .sum::<usize>()
-                    <= rows
+                    <= pane_rows
             })
             .unwrap_or(1);
 
@@ -109,6 +114,7 @@ impl OverviewLayout {
             right_width: paired - left_width,
             gap,
             spark_height,
+            spaced,
             cluster_bands,
         }
     }
@@ -118,21 +124,20 @@ impl OverviewLayout {
     }
 
     /// The rendered row ranges, shared by focus navigation and view construction.
-    pub(crate) fn sections(&self, ui: OverviewUi, spaced: bool) -> Vec<Range<usize>> {
+    pub(crate) fn sections(&self, ui: OverviewUi) -> Vec<Range<usize>> {
         section_ranges(
             OverviewPanel::ALL.map(|panel| self.panel_height(panel, ui.mode(panel))),
-            spaced,
+            self.spaced,
         )
     }
 
     /// Compute the geometry directly from an [`OverviewFrame`].
-    pub(crate) fn for_frame(width: usize, rows: usize, f: &OverviewFrame) -> Self {
+    pub(crate) fn for_frame(width: usize, rows: usize, f: &OverviewFrame, spaced: bool) -> Self {
         Self::new(
             width,
             rows,
-            f.e_meters.len(),
-            f.p_meters.len(),
-            f.s_meters.len(),
+            [f.e_meters.len(), f.p_meters.len(), f.s_meters.len()],
+            spaced,
         )
     }
 }
@@ -289,7 +294,7 @@ mod tests {
 
     #[test]
     fn paired_halves_plus_gap_fill_panel_width() {
-        let l = OverviewLayout::new(120, 28, 0, 2, 1);
+        let l = OverviewLayout::new(120, 28, [0, 2, 1], false);
         assert_eq!(l.content_width, 119);
         assert_eq!((l.left_width, l.right_width), (59, 58));
         assert_eq!(l.left_width + l.gap + l.right_width, l.content_width);
@@ -297,30 +302,44 @@ mod tests {
 
     #[test]
     fn overview_graphs_adapt_to_body_rows() {
-        // Two CPU bands and three other history bands, with no gaps.
-        for (rows, expected) in [
-            (0, 1),
-            (16, 1),
-            (17, 1),
-            (21, 1),
-            (22, 2),
-            (26, 2),
-            (27, 3),
-            (31, 3),
-            (32, 4),
-            (100, 4),
+        // Two CPU bands and three other history bands. Spaced mode needs
+        // three additional rows to achieve the same chart height.
+        for (rows, compact, spaced) in [
+            (0, 1, 1),
+            (16, 1, 1),
+            (22, 2, 1),
+            (25, 2, 2),
+            (27, 3, 2),
+            (30, 3, 3),
+            (32, 4, 3),
+            (35, 4, 4),
+            (100, 4, 4),
         ] {
-            let layout = OverviewLayout::new(120, rows, 0, 2, 1);
-            assert_eq!(layout.spark_height, expected, "{rows} rows");
+            for (is_spaced, expected) in [(false, compact), (true, spaced)] {
+                let layout = OverviewLayout::new(120, rows, [0, 2, 1], is_spaced);
+                assert_eq!(
+                    layout.spark_height, expected,
+                    "{rows} rows, spaced={is_spaced}"
+                );
+            }
         }
     }
 
     #[test]
     fn overview_height_accounts_for_separately_paired_cluster_kinds() {
         // Zero, one, and three CPU bands (E/P/S pair independently).
-        assert_eq!(OverviewLayout::new(120, 28, 0, 0, 0).spark_height, 4);
-        assert_eq!(OverviewLayout::new(120, 28, 0, 1, 0).spark_height, 4);
-        assert_eq!(OverviewLayout::new(120, 28, 1, 1, 1).spark_height, 2);
+        assert_eq!(
+            OverviewLayout::new(120, 28, [0, 0, 0], false).spark_height,
+            4
+        );
+        assert_eq!(
+            OverviewLayout::new(120, 28, [0, 1, 0], false).spark_height,
+            4
+        );
+        assert_eq!(
+            OverviewLayout::new(120, 28, [1, 1, 1], false).spark_height,
+            2
+        );
     }
 
     #[test]

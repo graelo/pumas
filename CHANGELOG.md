@@ -32,6 +32,8 @@ and this project adheres to
   charts and letting each tab scroll independently
   ([#134](https://github.com/graelo/pumas/issues/134)).
 - Paint the full history background from the first frame, before samples arrive.
+- Keep the active tab visible when the terminal is too narrow to show all tabs.
+- Account for blank rows when sizing Overview charts in spaced mode.
 
 ## [0.6.1] - 2026-12-10
 

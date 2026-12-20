@@ -50,11 +50,12 @@ summary) and spaced mode (one blank line between panels).
 In Overview, press `z` to toggle history for the focused, expanded panel. Use
 `Shift+Z` to hide all Overview histories and restore your previous choices on
 the next press. Folded Overview panels still show a live summary. Overview
-graphs use one to four rows; inline histories on other tabs stay visible when
-their panels are expanded.
+graphs use one to four rows, taking blank rows in spaced mode into account.
+Inline histories on other tabs stay visible when their panels are expanded.
 
-The tab bar shows live thermal pressure when space allows. Press `?` for
-shortcuts, then any key to dismiss the overlay.
+The tab bar keeps the active tab visible in narrow terminals. When space allows,
+`‹` and `›` mark offscreen tabs and the bar shows live thermal pressure. Press
+`?` for shortcuts, then any key to dismiss the overlay.
 
 Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Touchpad scrolling
 works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
