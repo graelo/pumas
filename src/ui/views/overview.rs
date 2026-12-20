@@ -1,4 +1,4 @@
-//! Borderless Overview sections: live summaries, detailed gauges, and history.
+//! Overview sections: live summaries, detailed gauges, and history.
 
 use iocraft::prelude::*;
 
@@ -60,8 +60,8 @@ fn pair_row(
     spark_height: usize,
     theme: Theme,
 ) -> AnyElement<'static> {
-    let left = meter_cell(left, lay.half_width, spark_height, theme);
-    let right = meter_cell(right, lay.half_width, spark_height, theme);
+    let left = meter_cell(left, lay.left_width, spark_height, theme);
+    let right = meter_cell(right, lay.right_width, spark_height, theme);
     #[expect(clippy::cast_possible_truncation)]
     let gap = lay.gap as u32;
     element! {
@@ -86,7 +86,7 @@ fn cluster_blocks(
         .flat_map(|group| group.chunks(2))
         .map(|pair| match pair {
             [a, b] => pair_row(a, b, lay, spark_height, theme),
-            [a] => meter_cell(a, lay.inner_width, spark_height, theme),
+            [a] => meter_cell(a, lay.content_width, spark_height, theme),
             _ => unreachable!("chunks(2) yields one or two elements"),
         })
         .collect();
@@ -102,7 +102,7 @@ pub(crate) fn overview(
     f: &OverviewFrame,
     lay: &OverviewLayout,
     ui: OverviewUi,
-    spaced: bool,
+    panes_focused: bool,
     theme: Theme,
 ) -> AnyElement<'static> {
     let sections = OverviewPanel::ALL.map(|section| {
@@ -117,8 +117,8 @@ pub(crate) fn overview(
         let heading = Heading {
             title,
             summary,
-            mode,
-            focused: ui.focus == section,
+            status: (mode == PanelMode::Live).then_some("history off"),
+            focused: panes_focused && ui.focus == section,
         };
         let body = if mode == PanelMode::Folded {
             None
@@ -130,7 +130,7 @@ pub(crate) fn overview(
                     history(
                         &f.package.spark,
                         f.package.spark_max,
-                        lay.inner_width,
+                        lay.content_width,
                         spark_height,
                         theme,
                     )
@@ -145,8 +145,9 @@ pub(crate) fn overview(
             body,
             lay.width,
             lay.panel_height(section, mode),
+            lay.spaced,
             theme,
         )
     });
-    stack(Vec::from(sections), spaced)
+    stack(Vec::from(sections), lay.spaced)
 }

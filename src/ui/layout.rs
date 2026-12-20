@@ -17,10 +17,16 @@ use crate::{
     },
 };
 
+/// The left rail is part of the panel, not additional padding.
+pub(crate) const PANEL_RAIL_WIDTH: u32 = 1;
+
+/// Available to the heading and body after accounting for the rail.
+pub(crate) fn panel_content_width(width: usize) -> usize {
+    width.saturating_sub(PANEL_RAIL_WIDTH as usize)
+}
+
 /// 2-column gap between paired halves.
-pub(crate) const GAP: usize = 2;
-/// Align the panel body with the heading text after its disclosure marker.
-pub(crate) const BODY_INSET: u32 = 2;
+const GAP: usize = 2;
 
 /// Includes the heading, which stays visible in every state.
 fn panel_rows(
@@ -60,29 +66,36 @@ pub(crate) fn last_n(data: &[u64], n: usize) -> Vec<u64> {
 pub(crate) struct OverviewLayout {
     /// Total terminal width.
     pub width: usize,
-    /// Content width after the left inset; also the width of an unpaired CPU band.
-    pub inner_width: usize,
-    /// Width of one half-cell in a paired row (`(inner_width - GAP) / 2`).
-    /// Used for paired clusters and the GPU/ANE and RAM/SWAP halves.
-    pub half_width: usize,
+    /// Width of an unpaired CPU band or the package chart.
+    pub content_width: usize,
+    /// Widths of the paired clusters and GPU/ANE and RAM/SWAP halves.
+    pub left_width: usize,
+    pub right_width: usize,
     /// Gap between the two halves of a paired row.
     pub gap: usize,
     /// Height in rows of each Overview sparkline.
     pub spark_height: usize,
+    /// Whether to leave one blank row between panes.
+    pub spaced: bool,
     cluster_bands: usize,
 }
 
 impl OverviewLayout {
     /// Compute geometry for the dimensions below the tab bar and the given
     /// numbers of efficiency, performance, and super clusters.
-    fn new(width: usize, rows: usize, n_e: usize, n_p: usize, n_s: usize) -> Self {
-        let inner_width = width.saturating_sub(BODY_INSET as usize);
-        let half_width = inner_width.saturating_sub(GAP) / 2;
+    fn new(width: usize, rows: usize, cluster_counts: [usize; 3], spaced: bool) -> Self {
+        let content_width = panel_content_width(width);
+        let gap = GAP.min(content_width);
+        let paired = content_width - gap;
+        let left_width = paired.div_ceil(2);
 
-        let cluster_bands = num_blocks_for(n_e) + num_blocks_for(n_p) + num_blocks_for(n_s);
-        // Size against all-visible sections so folding or hiding history frees
-        // rows without changing any other chart's scale. Below the minimum,
-        // keep one chart row and scroll.
+        let cluster_bands = cluster_counts.into_iter().map(num_blocks_for).sum();
+        // Headings remain visible even when folded, so their gaps always count.
+        let gap_rows = usize::from(spaced) * (OverviewPanel::ALL.len() - 1);
+        let pane_rows = rows.saturating_sub(gap_rows);
+        // Size against all-visible panes so folding or hiding history frees
+        // rows without resizing the other charts. Keep one chart row if the
+        // space is too short to fit all panes.
         let spark_height = [4, 3, 2]
             .into_iter()
             .find(|&spark| {
@@ -90,16 +103,18 @@ impl OverviewLayout {
                     .into_iter()
                     .map(|panel| panel_rows(panel, PanelMode::History, cluster_bands, spark))
                     .sum::<usize>()
-                    <= rows
+                    <= pane_rows
             })
             .unwrap_or(1);
 
         Self {
             width,
-            inner_width,
-            half_width,
-            gap: GAP,
+            content_width,
+            left_width,
+            right_width: paired - left_width,
+            gap,
             spark_height,
+            spaced,
             cluster_bands,
         }
     }
@@ -109,21 +124,20 @@ impl OverviewLayout {
     }
 
     /// The rendered row ranges, shared by focus navigation and view construction.
-    pub(crate) fn sections(&self, ui: OverviewUi, spaced: bool) -> Vec<Range<usize>> {
+    pub(crate) fn sections(&self, ui: OverviewUi) -> Vec<Range<usize>> {
         section_ranges(
             OverviewPanel::ALL.map(|panel| self.panel_height(panel, ui.mode(panel))),
-            spaced,
+            self.spaced,
         )
     }
 
     /// Compute the geometry directly from an [`OverviewFrame`].
-    pub(crate) fn for_frame(width: usize, rows: usize, f: &OverviewFrame) -> Self {
+    pub(crate) fn for_frame(width: usize, rows: usize, f: &OverviewFrame, spaced: bool) -> Self {
         Self::new(
             width,
             rows,
-            f.e_meters.len(),
-            f.p_meters.len(),
-            f.s_meters.len(),
+            [f.e_meters.len(), f.p_meters.len(), f.s_meters.len()],
+            spaced,
         )
     }
 }
@@ -148,8 +162,7 @@ const HISTORY_SLOT: usize = 9;
 ///
 /// Layout: `[id 5][activity: sparkline 8+1, line_gauge][frequency: "freq:" 6,
 /// sparkline 8+1, value 10, line_gauge]`. The two halves split the post-id
-/// remainder via a 1:2 / 1:2 split, which gives the **first**
-/// (activity) half the odd column (verified empirically).
+/// remainder evenly, with the extra column going to activity on odd widths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CpuRowLayout {
     /// Id column width (always [`ID_WIDTH`]).
@@ -170,12 +183,9 @@ pub(crate) struct CpuRowLayout {
 }
 
 impl CpuRowLayout {
-    /// Compute the row geometry for a cluster panel of total outer `width`
-    /// (i.e. the terminal width; the rows start at the panel's body inset).
+    /// Compute the row geometry for a cluster panel of total `width`.
     pub(crate) fn new(width: usize) -> Self {
-        let content = width.saturating_sub(BODY_INSET as usize);
-        let other = content.saturating_sub(ID_WIDTH);
-        // 1:2 / 1:2 split: the activity half takes the odd column.
+        let other = panel_content_width(width).saturating_sub(ID_WIDTH);
         let act_w = other.div_ceil(2);
         let freq_w = other - act_w;
         Self {
@@ -205,8 +215,8 @@ impl CpuRowLayout {
 
 /// Geometry of the single GPU block.
 ///
-/// Two rows inside the block's 1-cell margin: top = activity | frequency, bottom =
-/// power | peak. Each `|` is a 1:2 / 1:2 split of the inner width.
+/// Two rows: top = activity | frequency, bottom = power | peak.
+/// The left half gets the extra column on odd widths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GpuLayout {
     /// Activity sparkline slot ([`HISTORY_SLOT`]).
@@ -232,21 +242,19 @@ pub(crate) struct GpuLayout {
 impl GpuLayout {
     /// Compute the GPU block geometry for a block of total outer `width`.
     pub(crate) fn new(width: usize) -> Self {
-        let inner = width.saturating_sub(BODY_INSET as usize);
-        let act_w = inner.div_ceil(2);
-        let freq_w = inner - act_w;
-        let power_w = inner.div_ceil(2);
-        let peak_w = inner - power_w;
+        let content_width = panel_content_width(width);
+        let left = content_width.div_ceil(2);
+        let right = content_width - left;
         Self {
             act_spark_slot: HISTORY_SLOT,
-            act_gauge_w: act_w.saturating_sub(HISTORY_SLOT),
+            act_gauge_w: left.saturating_sub(HISTORY_SLOT),
             freq_label_w: FREQ_LABEL_WIDTH,
             freq_spark_slot: HISTORY_SLOT,
             freq_value_w: FREQ_VALUE_WIDTH,
-            freq_gauge_w: freq_w.saturating_sub(FREQ_LABEL_WIDTH + HISTORY_SLOT + FREQ_VALUE_WIDTH),
+            freq_gauge_w: right.saturating_sub(FREQ_LABEL_WIDTH + HISTORY_SLOT + FREQ_VALUE_WIDTH),
             power_spark_slot: HISTORY_SLOT,
-            power_value_w: power_w.saturating_sub(HISTORY_SLOT),
-            peak_w,
+            power_value_w: left.saturating_sub(HISTORY_SLOT),
+            peak_w: right,
         }
     }
 
@@ -283,46 +291,58 @@ mod tests {
     }
 
     #[test]
-    fn paired_halves_plus_gap_fill_inner_width() {
-        // At width 120 each paired cluster half is 58 wide with a 2-col gap.
-        let l = OverviewLayout::new(120, 28, 0, 2, 1);
-        assert_eq!(l.inner_width, 118);
-        assert_eq!(l.half_width, 58);
-        assert_eq!(l.half_width * 2 + l.gap, l.inner_width);
+    fn paired_halves_plus_gap_fill_panel_width() {
+        let l = OverviewLayout::new(120, 28, [0, 2, 1], false);
+        assert_eq!(l.content_width, 119);
+        assert_eq!((l.left_width, l.right_width), (59, 58));
+        assert_eq!(l.left_width + l.gap + l.right_width, l.content_width);
     }
 
     #[test]
     fn overview_graphs_adapt_to_body_rows() {
-        // Two CPU bands and three other history bands, with no gaps.
-        for (rows, expected) in [
-            (0, 1),
-            (16, 1),
-            (17, 1),
-            (21, 1),
-            (22, 2),
-            (26, 2),
-            (27, 3),
-            (31, 3),
-            (32, 4),
-            (100, 4),
+        // Two CPU bands and three other history bands. Spaced mode needs
+        // three additional rows to achieve the same chart height.
+        for (rows, compact, spaced) in [
+            (0, 1, 1),
+            (16, 1, 1),
+            (22, 2, 1),
+            (25, 2, 2),
+            (27, 3, 2),
+            (30, 3, 3),
+            (32, 4, 3),
+            (35, 4, 4),
+            (100, 4, 4),
         ] {
-            let layout = OverviewLayout::new(120, rows, 0, 2, 1);
-            assert_eq!(layout.spark_height, expected, "{rows} rows");
+            for (is_spaced, expected) in [(false, compact), (true, spaced)] {
+                let layout = OverviewLayout::new(120, rows, [0, 2, 1], is_spaced);
+                assert_eq!(
+                    layout.spark_height, expected,
+                    "{rows} rows, spaced={is_spaced}"
+                );
+            }
         }
     }
 
     #[test]
     fn overview_height_accounts_for_separately_paired_cluster_kinds() {
         // Zero, one, and three CPU bands (E/P/S pair independently).
-        assert_eq!(OverviewLayout::new(120, 28, 0, 0, 0).spark_height, 4);
-        assert_eq!(OverviewLayout::new(120, 28, 0, 1, 0).spark_height, 4);
-        assert_eq!(OverviewLayout::new(120, 28, 1, 1, 1).spark_height, 2);
+        assert_eq!(
+            OverviewLayout::new(120, 28, [0, 0, 0], false).spark_height,
+            4
+        );
+        assert_eq!(
+            OverviewLayout::new(120, 28, [0, 1, 0], false).spark_height,
+            4
+        );
+        assert_eq!(
+            OverviewLayout::new(120, 28, [1, 1, 1], false).spark_height,
+            2
+        );
     }
 
     #[test]
     fn cpu_row_geometry_at_120() {
-        // content = 118, other = 113, activity half = 57 (odd col), freq = 56.
-        // Verified empirically.
+        // After the rail and ID, activity and frequency get 57 columns each.
         let l = CpuRowLayout::new(120);
         assert_eq!(l.id_w, 5);
         assert_eq!(l.act_spark_slot, 9);
@@ -330,12 +350,11 @@ mod tests {
         assert_eq!(l.freq_label_w, 6);
         assert_eq!(l.freq_spark_slot, 9);
         assert_eq!(l.freq_value_w, 10);
-        assert_eq!(l.freq_gauge_w, 31); // 56 - 6 - 9 - 10
+        assert_eq!(l.freq_gauge_w, 32); // 57 - 6 - 9 - 10
 
-        // The whole row tiles the 118-col content area exactly.
-        let activity = l.act_spark_slot + l.act_gauge_w; // 57
-        let frequency = l.freq_label_w + l.freq_spark_slot + l.freq_value_w + l.freq_gauge_w; // 56
-        assert_eq!(l.id_w + activity + frequency, 118);
+        let activity = l.act_spark_slot + l.act_gauge_w;
+        let frequency = l.freq_label_w + l.freq_spark_slot + l.freq_value_w + l.freq_gauge_w;
+        assert_eq!(l.id_w + activity + frequency, 119);
     }
 
     #[test]
@@ -345,26 +364,25 @@ mod tests {
         assert_eq!(l.act_bar("0.0%".len()), 43); // 48 - 4 - 1
         assert_eq!(l.act_bar("100.0%".len()), 41); // 48 - 6 - 1
         // Freq default label "{:3.0}%" is always 4 cols.
-        assert_eq!(l.freq_bar("  0%".chars().count()), 26); // 31 - 4 - 1
-        assert_eq!(l.freq_bar("100%".chars().count()), 26);
+        assert_eq!(l.freq_bar("  0%".chars().count()), 27); // 32 - 4 - 1
+        assert_eq!(l.freq_bar("100%".chars().count()), 27);
     }
 
     #[test]
     fn gpu_geometry_at_120() {
-        // inner = 118 (even): each half = 59.
+        // The left half gets 60 columns, the right half gets 59.
         let g = GpuLayout::new(120);
         assert_eq!(g.act_spark_slot, 9);
-        assert_eq!(g.act_gauge_w, 50); // 59 - 9
+        assert_eq!(g.act_gauge_w, 51); // 60 - 9
         assert_eq!(g.freq_gauge_w, 34); // 59 - 6 - 9 - 10
         assert_eq!(g.power_spark_slot, 9);
-        assert_eq!(g.power_value_w, 50); // 59 - 9
+        assert_eq!(g.power_value_w, 51); // 60 - 9
         assert_eq!(g.peak_w, 59);
-        // Top row tiles the 118-col inner exactly.
-        let activity = g.act_spark_slot + g.act_gauge_w; // 59
-        let frequency = g.freq_label_w + g.freq_spark_slot + g.freq_value_w + g.freq_gauge_w; // 59
-        assert_eq!(activity + frequency, 118);
+        let activity = g.act_spark_slot + g.act_gauge_w;
+        let frequency = g.freq_label_w + g.freq_spark_slot + g.freq_value_w + g.freq_gauge_w;
+        assert_eq!(activity + frequency, 119);
         // Freq bar subtracts the 4-col default label + 1 gap.
         assert_eq!(g.freq_bar(4), 29); // 34 - 4 - 1
-        assert_eq!(g.act_bar("1.1%".len()), 45); // 50 - 4 - 1
+        assert_eq!(g.act_bar("1.1%".len()), 46); // 51 - 4 - 1
     }
 }

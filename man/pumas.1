@@ -92,11 +92,17 @@ pumas generate-completion zsh > _pumas
 .fi
 .RE
 .SH INTERACTIVE CONTROLS
-Use Tab/Shift-Tab to switch tabs.
-Use Up/Down or k/j to focus a panel, Left to fold it, or Right to expand it.
+Use Up/Down or k/j to move between panel titles.
+Press Up from the first panel to focus the active tab, then Left or Right to
+switch tabs.
+Press Down from the tab bar to focus the first panel.
+On a panel, Left folds it to its heading and Right expands it.
+The focused tab or panel title has an accent-colored background.
+.PP
 Press
 .B c
-to switch between compact mode and one blank line between panels on all tabs.
+to switch between compact mode (a rule after each heading's summary) and
+spaced mode (one blank line between panels) on all tabs.
 .PP
 In Overview, press
 .B z
@@ -105,11 +111,14 @@ to toggle history in an expanded section, or
 to hide all Overview histories and restore the previous choices on the next
 press.
 Folded Overview panels still show a live summary.
-Overview graphs use one to four rows.
+Overview graphs use one to four rows, taking blank rows in spaced mode into
+account.
 Inline histories on the other tabs remain visible when their panels are
 expanded.
 .PP
-The tab bar shows live thermal pressure when space allows.
+The tab bar keeps the active tab visible in narrow terminals and marks
+offscreen tabs when space allows.
+It shows live thermal pressure if there is room.
 Press
 .B ?
 for shortcuts, then any key to dismiss the overlay.

@@ -39,18 +39,23 @@ to gather metrics.
 sudo pumas run
 ```
 
-Use `Tab`/`Shift-Tab` to switch tabs and `↑`/`↓` or `k`/`j` to focus a panel.
-Use `←` to fold it or `→` to expand it. Press `c` to switch between compact mode
-and one blank line between panels on all tabs.
+Use `↑`/`↓` or `k`/`j` to move between panel titles. Press `↑` from the first
+panel to focus the active tab, then `←`/`→` to switch tabs. Press `↓` from the
+tab bar to focus the first panel. On a panel, `←` folds it to its heading and
+`→` expands it. The focused tab or panel title has an accent-colored background.
+
+On all tabs, `c` switches between compact mode (a rule after each heading's
+summary) and spaced mode (one blank line between panels).
 
 In Overview, press `z` to toggle history for the focused, expanded panel. Use
 `Shift+Z` to hide all Overview histories and restore your previous choices on
 the next press. Folded Overview panels still show a live summary. Overview
-graphs use one to four rows; inline histories on other tabs stay visible when
-their panels are expanded.
+graphs use one to four rows, taking blank rows in spaced mode into account.
+Inline histories on other tabs stay visible when their panels are expanded.
 
-The tab bar shows live thermal pressure when space allows. Press `?` for
-shortcuts, then any key to dismiss the overlay.
+The tab bar keeps the active tab visible in narrow terminals. When space allows,
+`‹` and `›` mark offscreen tabs and the bar shows live thermal pressure. Press
+`?` for shortcuts, then any key to dismiss the overlay.
 
 Scroll any tab with `Page Up`/`Page Down` or the mouse wheel. Touchpad scrolling
 works when the terminal reports it as mouse wheel input. Press `Esc`, `q`, `x`,
@@ -80,36 +85,21 @@ retrying `Ctrl+S`. JSON export doesn't read or write these preferences.
 
 ### Screenshots
 
-Overview Tab: global metrics for utilization and power consumption.
+Three ways to arrange the Overview tab, shown in v0.7.0:
 
-![Overview dark](./images/screenshot-overview-dark.png)
+**Compact.** Show live gauges or history where you need them, with no blank
+rows between panels.
 
-![Overview light](./images/screenshot-overview-light.png)
+![Compact Overview with CPU and GPU gauges and GPU history](./images/overview-compact.png)
 
-CPU Tab: per-cluster CPU utilization (with short history) and frequency
-(with short history)
+**Very compact.** Fold every panel to keep just the live summaries.
 
-![CPU-dark](./images/screenshot-cpu-dark.png)
+![Overview with all panels folded to live summaries](./images/overview-very-compact.png)
 
-![CPU-light](./images/screenshot-cpu-light.png)
+**Spaced with history.** Add a blank row between panels and show history for
+the expanded panels.
 
-GPU Tab: GPU utilization (with short history) and frequency
-(with short history)
-
-![GPU-dark](./images/screenshot-gpu-dark.png)
-
-![GPU-light](./images/screenshot-gpu-light.png)
-
-Memory Tab: detailed memory statistics compatible with Activity Monitor,
-showing VM statistics breakdown and sysinfo data
-
-![Memory-dark](./images/screenshot-memory-dark.png)
-
-![Memory-light](./images/screenshot-memory-light.png)
-
-SoC Tab: misc info about the SoC
-
-![SoC](./images/screenshot-soc.png)
+![Spaced Overview with history charts and the GPU pane focused](./images/overview-spaced.png)
 
 ## Installation Methods
 

@@ -1,7 +1,7 @@
 //! SoC tab.
 //!
-//! One foldable panel containing a 2-column table (label width 20, value width 16, the original default
-//! `column_spacing = 1`), right column bold. The rows are session-static —
+//! One foldable panel containing a two-column table with a fixed-width label
+//! and a bold value. The rows are session-static —
 //! built once by [`render_soc_rows`](crate::backend::frame::render_soc_rows) and
 //! threaded through as a one-time prop, not per-frame.
 
@@ -10,7 +10,10 @@ use iocraft::prelude::*;
 use crate::{
     backend::frame::SocRows,
     ui::{
-        components::panel::DetailStack, panel_state::TabPanels, theme::Theme, views::two_col_row,
+        components::panel::{DetailStack, PanelStyle},
+        panel_state::TabPanels,
+        theme::Theme,
+        views::two_col_row,
     },
 };
 
@@ -26,10 +29,11 @@ pub(crate) fn soc(
     width: usize,
     theme: Theme,
     state: &TabPanels,
-    spaced: bool,
+    style: PanelStyle,
 ) -> AnyElement<'static> {
-    let mut stack = DetailStack::new(state, width, theme);
-    let [panel] = body_rows(rows);
+    let specs = body_rows(rows);
+    let mut stack = DetailStack::new(state, specs.len(), width, style, theme);
+    let [panel] = specs;
     stack.push(panel, "SoC Information", "", || {
         let body: Vec<_> = rows
             .rows
@@ -41,5 +45,5 @@ pub(crate) fn soc(
         }
         .into_any()
     });
-    stack.finish(spaced)
+    stack.finish()
 }

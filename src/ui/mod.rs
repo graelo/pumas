@@ -7,6 +7,7 @@
 pub(crate) mod app_root;
 pub(crate) mod components;
 pub(crate) mod layout;
+mod navigation;
 mod overview_state;
 mod panel_state;
 pub(crate) mod settings;

@@ -2,11 +2,8 @@
 //!
 //! Semantics:
 //!
-//! - The bar is `height` rows tall. The Overview wraps the gauge in a
-//!   borderless titled block, whose title consumes the top row, leaving a
-//!   single bar row (`GAUGE_HEIGHT = 2` = title row + 1 bar row). The Overview
-//!   view therefore renders the title as a separate `Text` and drives the gauge
-//!   at `height = 1`.
+//! - The bar is `height` rows tall. Overview draws the metric label separately
+//!   and gives the gauge one row.
 //! - `end = round(ratio * width)` columns are filled with `█` (full block),
 //!   foreground `gauge_fg` on background `gauge_bg`; the remaining columns are
 //!   spaces showing `gauge_bg`.

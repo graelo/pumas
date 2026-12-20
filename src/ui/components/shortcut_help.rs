@@ -3,10 +3,10 @@
 use iocraft::prelude::*;
 
 const SHORTCUTS: &[&str] = &[
-    "Tab / Shift-Tab      Switch tabs",
+    "↑/↓ or k/j          Move between the tab bar and panels",
+    "←/→ on tab bar      Switch tabs",
+    "←/→ on a panel      Fold / expand the focused panel",
     "Page Up/Down / wheel Scroll the tab",
-    "↑/↓ or k/j          Focus the previous / next panel",
-    "← / →               Fold / expand the focused panel",
     "c                   Toggle compact / spaced layout",
     "z                   Toggle focused Overview history",
     "Shift+Z             Hide / restore all Overview histories",

@@ -1,16 +1,63 @@
 //! Pinned tab row with the current thermal pressure at the right and a single
 //! rule separating the controls from the tab body.
 
+use std::{cmp::Reverse, ops::Range};
+
 use iocraft::prelude::*;
 
-use crate::{backend::frame::Thermals, ui::theme::Theme};
+use crate::{
+    backend::frame::Thermals,
+    ui::{navigation::Tab, theme::Theme},
+};
 
 /// One row of labels, one bottom rule.
 pub(crate) const TAB_BAR_ROWS: u16 = 2;
-pub(crate) const TAB_TITLES: [&str; 5] = ["Overview", "CPU", "GPU", "Memory", "SoC"];
+
+/// Pick the largest contiguous window containing the active tab. When there
+/// is a tie, keep the active tab as centered as possible.
+fn tab_window(active: Tab, width: usize) -> Option<(Range<usize>, usize)> {
+    let active = active.index();
+    (0..=active)
+        .flat_map(|start| (active + 1..=Tab::COUNT).map(move |end| start..end))
+        .filter_map(|tabs| {
+            let labels = Tab::ALL[tabs.clone()]
+                .iter()
+                .map(|tab| tab.title().len() + 2)
+                .sum::<usize>();
+            let separators = tabs.len() - 1;
+            let markers = usize::from(tabs.start > 0) + usize::from(tabs.end < Tab::COUNT);
+            let used = labels + separators + markers;
+            (used <= width).then_some((tabs, used))
+        })
+        .max_by_key(|(tabs, _)| {
+            let before = active - tabs.start;
+            let after = tabs.end - active - 1;
+            (
+                tabs.len(),
+                Reverse(before.abs_diff(after)),
+                Reverse(tabs.start),
+            )
+        })
+}
+
+/// In very narrow terminals, prioritize the active label over padding and markers.
+fn fit_active_label(title: &str, width: usize) -> String {
+    if width >= title.len() + 2 {
+        return format!(" {title} ");
+    }
+    if width >= title.len() {
+        return title.to_string();
+    }
+    if width <= 1 {
+        return title.chars().take(width).collect();
+    }
+    let prefix: String = title.chars().take(width - 1).collect();
+    format!("{prefix}…")
+}
 
 pub(crate) fn tab_bar(
-    active: usize,
+    active: Tab,
+    focused: bool,
     theme: Theme,
     width: usize,
     overflow: &str,
@@ -19,30 +66,49 @@ pub(crate) fn tab_bar(
     #[expect(clippy::cast_possible_truncation)]
     let w = width as u32;
 
+    let (tabs, tabs_width, mut clipped_label) =
+        if let Some((tabs, used)) = tab_window(active, width) {
+            (tabs, used, None)
+        } else {
+            let label = fit_active_label(active.title(), width);
+            (
+                active.index()..active.index() + 1,
+                label.chars().count(),
+                Some(label),
+            )
+        };
+    let show_markers = clipped_label.is_none();
     let mut segments: Vec<AnyElement<'static>> = Vec::new();
-    for (i, title) in TAB_TITLES.iter().enumerate() {
-        if i != 0 {
+    if show_markers && tabs.start > 0 {
+        segments.push(element! { Text(content: "‹", wrap: TextWrap::NoWrap) }.into_any());
+    }
+    for i in tabs.clone() {
+        if i != tabs.start {
             segments.push(element! { Text(content: "·", wrap: TextWrap::NoWrap) }.into_any());
         }
-        let label = format!(" {title} ");
-        segments.push(if i == active {
-            element! {
+        let label = clipped_label
+            .take()
+            .unwrap_or_else(|| format!(" {} ", Tab::ALL[i].title()));
+        segments.push(match (i == active.index(), focused) {
+            (true, true) => element! {
+                Text(content: label, color: theme.accent, invert: true, weight: Weight::Bold, wrap: TextWrap::NoWrap)
+            }
+            .into_any(),
+            (true, false) => element! {
                 View(background_color: theme.history_bg) {
                     Text(content: label, color: theme.accent, weight: Weight::Bold, wrap: TextWrap::NoWrap)
                 }
-            }.into_any()
-        } else {
-            element! { Text(content: label, wrap: TextWrap::NoWrap) }.into_any()
+            }
+            .into_any(),
+            (false, _) => element! { Text(content: label, wrap: TextWrap::NoWrap) }.into_any(),
         });
     }
 
-    // Keep navigation and the overflow indicator legible at narrow widths.
-    let tabs_width = TAB_TITLES
-        .iter()
-        .map(|title| title.len() + 2)
-        .sum::<usize>()
-        + TAB_TITLES.len()
-        - 1;
+    if show_markers && tabs.end < Tab::COUNT {
+        segments.push(element! { Text(content: "›", wrap: TextWrap::NoWrap) }.into_any());
+    }
+
+    // The tabs take priority; use spare columns for status, if it fits.
     let available = width.saturating_sub(tabs_width + 2); // gap and right pad
     let overflow_len = overflow.chars().count();
     let show_overflow = !overflow.is_empty() && overflow_len <= available;

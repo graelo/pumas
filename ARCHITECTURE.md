@@ -10,8 +10,8 @@ usage, see the `README.md`.
 ## Data flow
 
 The UI is a **one-directional backend → frontend data plane**. A backend thread
-gathers and prepares everything; the frontend only lays out and draws. The
-frontend never drives the backend.
+gathers and prepares metrics; the frontend lays out and draws the snapshots
+without driving the backend.
 
 ```text
 bin/pumas.rs ── CLI parse ──▶ monitor::run(args)
@@ -28,7 +28,7 @@ bin/pumas.rs ── CLI parse ──▶ monitor::run(args)
                     stream powermetrics,        │
                     merge sysinfo/vm_stat,      ▼
                     own all history,        recv().await → render tabs
-                    build owned Frame,      (no history, no formatting)
+                    build owned Frame,      (layout, focus, scroll)
                     tx.send_blocking(frame)
 ```
 
@@ -41,11 +41,11 @@ bin/pumas.rs ── CLI parse ──▶ monitor::run(args)
 3. **`src/backend/`** — the collector thread streams `powermetrics`, merges
     `sysinfo`, owns all metric history, and ships each sample as one owned,
     `Clone` `Frame` over a bounded `smol::channel`.
-4. **`src/ui/`** — the frontend renders `Frame`s. It holds no history and does
-    no string formatting or scaling; every string is pre-formatted and every
-    sparkline slice pre-computed in the backend. iocraft re-renders on state
-    change, so a new frame (≈1/s) or a keypress drives the repaint — there is no
-    free-running animation loop.
+4. **`src/ui/`** — the frontend renders `Frame`s. It owns layout, focus, pane
+    folding, scrolling, and UI preferences. It fits text and history samples
+    to the terminal without retaining metric history. iocraft re-renders on
+    state change, so a new frame (≈1/s) or a keypress drives the repaint —
+    there is no free-running animation loop.
 
 ### The `Frame` contract
 
@@ -75,10 +75,11 @@ carried per-frame.
   - `frame.rs` — the owned `Frame` snapshot and per-tab sub-structs.
   - `history.rs` — `Signal<T>` ring buffer + per-metric history (backend-owned).
 - **`src/ui/`** — terminal UI (iocraft):
-  - `app_root.rs` — the `PumasApp` component: render loop, tab state, keyboard
-    events, and the `use_future` that drains the frame channel.
-  - `layout.rs` — all pixel geometry derived from `use_terminal_size()`
-    (frontend-only).
+  - `app_root.rs` — `PumasApp` wires frame updates, input, and rendering.
+  - `navigation.rs` — tab order, focus, and key bindings for tabs and panes.
+  - `layout.rs` — terminal-cell geometry for headings, gauges, and charts.
+  - `viewport.rs` — clipped tab body with independent scroll positions.
+  - `settings.rs` — loading and saving UI preferences outside the data plane.
   - `theme.rs` — maps `config::UiColors` to iocraft `Color`.
   - `components/` — reusable widgets (gauge, line_gauge, sparkline, panel,
     tab/title bars).
@@ -106,7 +107,6 @@ channel; `monitor::run` branches on `args.json` up front.
     `vm_stat` I/O lives on a plain OS thread and pushes owned frames; the UI
     never blocks on I/O. No shared-state locking, no request/response protocol —
     the flow is strictly one-directional.
-- **Backend owns history and formatting.** The frontend is a pure function of
-    the latest `Frame` plus terminal size, which keeps the render path trivial
-    and makes views testable headlessly (render to a `Canvas`, compare text)
-    without `sudo` or live `powermetrics`.
+- **Backend owns metric history and formatting.** Views take the latest
+    `Frame`, UI state, and terminal geometry. Tests compare canvas text and
+    styles without `sudo` or live `powermetrics`.

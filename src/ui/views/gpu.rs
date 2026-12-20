@@ -12,7 +12,7 @@ use crate::{
     ui::{
         components::{
             line_gauge::{LineGauge, RenderedLineGauge},
-            panel::DetailStack,
+            panel::{DetailStack, PanelStyle},
         },
         layout::GpuLayout,
         panel_state::TabPanels,
@@ -104,12 +104,13 @@ pub(crate) fn gpu(
     width: usize,
     theme: Theme,
     state: &TabPanels,
-    spaced: bool,
+    style: PanelStyle,
 ) -> AnyElement<'static> {
     let lay = GpuLayout::new(width);
     let summary = format!("{} · {}", f.act_label, f.power_value);
-    let mut stack = DetailStack::new(state, width, theme);
-    let [gpu_rows, freq_rows] = body_rows(f);
+    let specs = body_rows(f);
+    let mut stack = DetailStack::new(state, specs.len(), width, style, theme);
+    let [gpu_rows, freq_rows] = specs;
     stack.push(gpu_rows, "GPU", &summary, || {
         element! {
             View(flex_direction: FlexDirection::Column) {
@@ -121,5 +122,5 @@ pub(crate) fn gpu(
     stack.push(freq_rows, "Frequencies", "", || {
         freq_table_body(&f.freq_table)
     });
-    stack.finish(spaced)
+    stack.finish()
 }

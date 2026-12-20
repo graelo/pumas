@@ -1,9 +1,7 @@
 //! Per-tab view builders for the iocraft UI.
 //!
-//! Each view is a plain function that turns an owned `Frame` sub-struct plus the
-//! frontend [`OverviewLayout`](crate::ui::layout) geometry into an
-//! `AnyElement<'static>`. One module per tab: splash, Overview, CPU, GPU, Memory
-//! and SoC.
+//! Tab views borrow frame data, UI state, and layout inputs to build owned
+//! elements. The splash is rendered before the first frame arrives.
 
 pub(crate) mod cpu;
 pub(crate) mod gpu;
@@ -25,8 +23,7 @@ use crate::{
     },
 };
 
-/// Frequency-table label column width (the original `label_width = 10`, shared by the
-/// CPU and GPU `Frequencies` tables).
+/// Label width shared by the CPU and GPU frequency tables.
 const FREQ_TABLE_LABEL_WIDTH: usize = 10;
 
 /// Paint the allocated chart area even when samples cover only part of it.

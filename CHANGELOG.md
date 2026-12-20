@@ -18,8 +18,14 @@ and this project adheres to
 
 ### Changed
 
-- Use consistent borderless panel headings across tabs and show live thermal
-  pressure in the pinned tab bar.
+- Use consistent panel headings across tabs, with one-column left rails,
+  accent-colored backgrounds for focused titles, and horizontal rules in compact
+  mode.
+- Navigate between panes and the tab bar with the arrow keys. Left and Right
+  switch tabs when the bar is focused, replacing Tab and Shift-Tab. The same
+  accent-colored focus highlight follows the cursor between panes and tabs.
+- Show live thermal pressure in the pinned tab bar.
+- Refresh the README screenshots to show the Overview layouts.
 
 ### Fixed
 
@@ -27,6 +33,9 @@ and this project adheres to
   charts and letting each tab scroll independently
   ([#134](https://github.com/graelo/pumas/issues/134)).
 - Paint the full history background from the first frame, before samples arrive.
+- Keep the active tab visible when the terminal is too narrow to show all tabs.
+- Account for blank rows when sizing Overview charts in spaced mode.
+- Keep pane focus visible when the CPU pane list shrinks.
 
 ## [0.6.1] - 2026-12-10
 

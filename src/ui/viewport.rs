@@ -4,9 +4,7 @@ use std::ops::Range;
 
 use iocraft::prelude::*;
 
-use crate::ui::components::tab_bar::TAB_TITLES;
-
-pub(crate) const NUM_TABS: usize = TAB_TITLES.len();
+use super::navigation::Tab;
 const WHEEL_ROWS: i32 = 3;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -15,7 +13,7 @@ pub(crate) struct TabScroll {
     offset: u16,
 }
 
-pub(crate) type ScrollState = State<[TabScroll; NUM_TABS]>;
+pub(crate) type ScrollState = State<[TabScroll; Tab::COUNT]>;
 
 impl TabScroll {
     fn max_offset(self, rows: u16) -> u16 {
@@ -46,14 +44,9 @@ impl TabScroll {
 
 /// Reveal a section without scrolling farther than necessary. If it is taller
 /// than the viewport, start at its heading so it can be paged through.
-pub(crate) fn reveal_section(
-    mut state: ScrollState,
-    tab: usize,
-    rows: u16,
-    section: &Range<usize>,
-) {
+pub(crate) fn reveal_section(mut state: ScrollState, tab: Tab, rows: u16, section: &Range<usize>) {
     let mut tabs = state.get();
-    let scroll = &mut tabs[tab];
+    let scroll = &mut tabs[tab.index()];
     let start = u16::try_from(section.start).unwrap_or(u16::MAX);
     let end = u16::try_from(section.end).unwrap_or(u16::MAX);
     let offset = if end - start > rows {
@@ -72,7 +65,7 @@ pub(crate) fn reveal_section(
 /// of overlap so the user can retain their place in long tables.
 pub(crate) fn scroll_event(
     mut state: ScrollState,
-    tab: usize,
+    tab: Tab,
     chrome_rows: u16,
     height: u16,
     event: &TerminalEvent,
@@ -100,7 +93,7 @@ pub(crate) fn scroll_event(
         _ => return,
     };
     let mut tabs = state.get();
-    let scroll = &mut tabs[tab];
+    let scroll = &mut tabs[tab.index()];
     let max = scroll.max_offset(rows);
     let offset = i32::from(scroll.offset(rows)) + delta;
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -116,7 +109,7 @@ pub(crate) fn scroll_event(
 #[derive(Clone, Copy, Default)]
 struct MeasureContent {
     state: Option<ScrollState>,
-    tab: usize,
+    tab: Tab,
     viewport_rows: u16,
 }
 
@@ -124,7 +117,7 @@ impl Hook for MeasureContent {
     fn pre_component_draw(&mut self, drawer: &mut ComponentDrawer) {
         if let Some(mut state) = self.state {
             let mut tabs = state.get();
-            let scroll = &mut tabs[self.tab];
+            let scroll = &mut tabs[self.tab.index()];
             let content_rows = drawer.size().height;
             let offset = scroll
                 .offset
@@ -165,10 +158,10 @@ fn MeasuredContent(
 pub(crate) fn viewport(
     body: AnyElement<'static>,
     rows: u16,
-    tab: usize,
+    tab: Tab,
     state: ScrollState,
 ) -> AnyElement<'static> {
-    let top = Inset::Length(-i32::from(state.get()[tab].offset(rows)));
+    let top = Inset::Length(-i32::from(state.get()[tab.index()].offset(rows)));
     let measure = MeasureContent {
         state: Some(state),
         tab,
