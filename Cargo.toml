@@ -15,7 +15,7 @@ categories = ["command-line-utilities"]
 exclude = ["./assets", "./images", "/.github"]
 
 [workspace]
-members = ["crates/pumas-collector"]
+members = ["crates/pumas-collector", "crates/pumas-prometheus"]
 resolver = "3"
 
 [workspace.package]

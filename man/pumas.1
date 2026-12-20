@@ -123,6 +123,23 @@ sudo pumas-collector --sample-rate 500 | jq '.vm_stat'
 .fi
 .RE
 .PP
+Expose metrics for a local Prometheus server at 127.0.0.1:9811/metrics:
+.PP
+.RS
+.nf
+sudo pumas-collector | pumas-prometheus
+.fi
+.RE
+.PP
+Only the collector needs root privileges.
+The exporter accepts
+.BI \-\-listen " IP:PORT"
+and
+.BI \-\-stale-after " SECONDS"
+(default 5).
+It returns HTTP 503 when no fresh sample is available and exits when stdin
+closes.
+.PP
 Generate completions for Zsh:
 .PP
 .RS

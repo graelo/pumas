@@ -1,0 +1,40 @@
+# HELP pumas_cpu_active_ratio CPU core active ratio.
+# TYPE pumas_cpu_active_ratio gauge
+pumas_cpu_active_ratio{cluster_type="efficiency",cluster="0",core="0"} 0.25
+pumas_cpu_active_ratio{cluster_type="performance",cluster="0",core="4"} 0.5
+pumas_cpu_active_ratio{cluster_type="performance",cluster="1",core="8"} 0.125
+pumas_cpu_active_ratio{cluster_type="super",cluster="0",core="10"} 0.75
+# HELP pumas_cpu_frequency_hertz CPU core frequency in hertz.
+# TYPE pumas_cpu_frequency_hertz gauge
+pumas_cpu_frequency_hertz{cluster_type="efficiency",cluster="0",core="0"} 1100000000
+pumas_cpu_frequency_hertz{cluster_type="performance",cluster="0",core="4"} 2100000000
+pumas_cpu_frequency_hertz{cluster_type="performance",cluster="1",core="8"} 2400000000
+pumas_cpu_frequency_hertz{cluster_type="super",cluster="0",core="10"} 3500000000
+# HELP pumas_gpu_active_ratio GPU active ratio.
+# TYPE pumas_gpu_active_ratio gauge
+pumas_gpu_active_ratio 0.375
+# HELP pumas_gpu_frequency_hertz GPU frequency in hertz.
+# TYPE pumas_gpu_frequency_hertz gauge
+pumas_gpu_frequency_hertz 750000000
+# HELP pumas_power_watts Sampled power in watts by domain.
+# TYPE pumas_power_watts gauge
+pumas_power_watts{domain="cpu"} 2.5
+pumas_power_watts{domain="gpu"} 1.125
+pumas_power_watts{domain="ane"} 0.125
+pumas_power_watts{domain="package"} 3.75
+# HELP pumas_memory_used_bytes Memory in use in bytes.
+# TYPE pumas_memory_used_bytes gauge
+pumas_memory_used_bytes{kind="ram"} 5905580032
+pumas_memory_used_bytes{kind="swap"} 268435456
+# HELP pumas_memory_total_bytes Total memory in bytes.
+# TYPE pumas_memory_total_bytes gauge
+pumas_memory_total_bytes{kind="ram"} 8589934592
+pumas_memory_total_bytes{kind="swap"} 1073741824
+# HELP pumas_thermal_pressure Current thermal pressure level (1 if active, 0 otherwise).
+# TYPE pumas_thermal_pressure gauge
+pumas_thermal_pressure{level="nominal"} 1
+pumas_thermal_pressure{level="light"} 0
+pumas_thermal_pressure{level="moderate"} 0
+pumas_thermal_pressure{level="heavy"} 0
+pumas_thermal_pressure{level="critical"} 0
+pumas_thermal_pressure{level="unknown"} 0
