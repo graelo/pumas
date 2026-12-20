@@ -8,27 +8,32 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
 ### Added
 
-- Install `pumas-collector` to stream JSON Lines without the terminal UI
-  dependencies. Its output includes detailed VM statistics when available.
+- Choose displayed metric groups with `pumas run --metrics` and save that
+  selection with `Ctrl+S`. Selection does not change sampling or JSON export.
 - Use `--jsonl` as an alias for `pumas run --json`, with `--include-vm-stat`
-  to opt into the full records used by the standalone collector.
-- Use `pumas run --metrics` to choose which metric groups appear in the TUI,
-  and `Ctrl+S` to remember the selection. Sampling and JSON export are
-  unchanged.
-- Run `pumas-prometheus` to serve power and utilization gauges from the
-  collector's JSONL stream without running the HTTP server as root.
-- Pipe the collector into `pumas-web` for a local browser dashboard with
-  live charts and short per-tab history.
+  to opt into full records when VM statistics are available.
+- Stream full JSON Lines without the terminal UI using `pumas-collector`.
+- Build `pumas-prometheus` from source to serve telemetry from the collector's
+  JSONL stream without running the HTTP server as root.
+- Build `pumas-web` from source for a local browser dashboard with live
+  charts, short per-tab history, and a saved theme preference.
 
 ### Changed
 
-- Split metric collection into the `pumas-collector` workspace crate. The UI
-  reads the same JSONL stream and owns chart history and session peaks.
-  Default `--json` output is unchanged.
-- Focus the Overview tab at startup so the arrow keys can switch tabs
-  immediately.
+- Move metric collection into the `pumas-collector` workspace crate. The
+  terminal UI reads the same JSONL stream and owns chart history and session
+  peaks. Default `pumas run --json` output is unchanged.
+- Start the terminal UI with keyboard focus on the Overview tab.
+
+### Fixed
+
+- Align the published JSON schemas and example with the stream: CPU cores
+  have IDs, the GPU does not, and `s_clusters` is present even when empty.
+  The decoder still accepts older records.
 
 ## [0.7.0] - 2026-12-20
 
@@ -330,7 +335,8 @@ Initial packaged release.
 
 Initial release.
 
-[Unreleased]: https://github.com/graelo/pumas/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/graelo/pumas/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/graelo/pumas/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/graelo/pumas/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/graelo/pumas/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/graelo/pumas/compare/v0.5.0...v0.6.0
