@@ -2,14 +2,6 @@
 
 use si_scale::scale_fn;
 
-// defines the `watts()` function: 18 W
-scale_fn!(watts,
-    base: B1000,
-    constraint: UnitAndBelow,
-    mantissa_fmt: "{:.0}",
-    unit: "W",
-    doc: "Return a string with the value and its si-scaled unit of watts.");
-
 // defines the `watts2()` function: 18.65 W
 scale_fn!(watts2,
     base: B1000,

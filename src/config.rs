@@ -34,7 +34,7 @@ pub enum Command {
 /// UI configuration.
 #[derive(Debug, clap::Args)]
 pub struct RunConfig {
-    /// Update rate [ms], min=100.
+    /// Update rate (milliseconds): min: 100
     ///
     /// PowerMetrics samples at this rate.
     #[arg(short='i', long="sample-rate", default_value = "1000",

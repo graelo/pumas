@@ -5,7 +5,8 @@ mod interactive;
 
 use iocraft::prelude::*;
 
-use crate::backend::frame::OverviewFrame;
+use pumas_collector::frame::OverviewFrame;
+
 use crate::ui::components::{panel::PanelStyle, tab_bar::tab_bar, title_bar::title_bar};
 use crate::ui::layout::{OverviewLayout, PANEL_RAIL_WIDTH};
 use crate::ui::navigation::Tab;

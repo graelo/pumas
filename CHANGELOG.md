@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Split metric collection into the `pumas-collector` workspace crate without
+  changing sampling or JSON output.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

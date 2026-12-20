@@ -1,9 +1,11 @@
 //! Deterministic backend frames for view and interactive tests.
 
-use crate::backend::frame::{
+use pumas_collector::frame::{
     ColorRole, CpuCluster, CpuFrame, CpuRow, FreqTable, GpuFrame, MemLine, MemSpan, MemoryFrame,
-    Meter, OverviewFrame, SocRows, SparkText, Thermals,
+    Meter, OverviewFrame, SparkText, Thermals,
 };
+
+use crate::ui::session::SocRows;
 
 /// Deterministic ascending sparkline data (length `n`, ceiling `max`).
 fn ramp(n: usize, max: u64) -> Vec<u64> {

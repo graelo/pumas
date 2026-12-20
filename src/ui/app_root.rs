@@ -9,32 +9,31 @@
 use std::ops::Range;
 
 use iocraft::prelude::*;
+use pumas_collector::frame::Frame;
 use smol::channel::Receiver;
 
-use crate::{
-    backend::frame::{Frame, RenderedHeader, SocRows},
-    ui::{
-        components::{
-            panel::PanelStyle,
-            shortcut_help::shortcut_help,
-            tab_bar::{TAB_BAR_ROWS, tab_bar},
-            title_bar::{TITLE_BAR_ROWS, title_bar},
-        },
-        layout::OverviewLayout,
-        navigation::{Command, Direction, Navigation, PaneCommand, Tab},
-        overview_state::{OverviewPanel, OverviewUi},
-        panel_state::{TabPanels, focus_step},
-        settings::{Preferences, StartupSettings},
-        theme::Theme,
-        viewport::{ScrollState, TabScroll, reveal_section, scroll_event, viewport},
-        views::{
-            cpu::{self, cpu},
-            gpu::{self, gpu},
-            memory::{self, memory},
-            overview::overview,
-            soc::{self, soc},
-            splash::splash,
-        },
+use crate::ui::{
+    components::{
+        panel::PanelStyle,
+        shortcut_help::shortcut_help,
+        tab_bar::{TAB_BAR_ROWS, tab_bar},
+        title_bar::{TITLE_BAR_ROWS, title_bar},
+    },
+    layout::OverviewLayout,
+    navigation::{Command, Direction, Navigation, PaneCommand, Tab},
+    overview_state::{OverviewPanel, OverviewUi},
+    panel_state::{TabPanels, focus_step},
+    session::{RenderedHeader, SocRows},
+    settings::{Preferences, StartupSettings},
+    theme::Theme,
+    viewport::{ScrollState, TabScroll, reveal_section, scroll_event, viewport},
+    views::{
+        cpu::{self, cpu},
+        gpu::{self, gpu},
+        memory::{self, memory},
+        overview::overview,
+        soc::{self, soc},
+        splash::splash,
     },
 };
 

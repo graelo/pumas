@@ -1,29 +1,21 @@
 //! Backend collector thread + data plane.
 //!
 //! A single OS thread owns the `powermetrics` subprocess, the sysinfo merge and
-//! all signal [`history`], and ships an owned [`Frame`] per sample over a
-//! `smol::channel`. The frontend never drives the backend.
-//!
-//! The same streaming loop powers `run --json`: [`run_exporter`] prints one JSON
-//! line per sample instead of building a `Frame`, byte-identical to the previous
-//! implementation.
+//! all signal history, and passes an owned [`Frame`] per sample to a blocking
+//! sink. The same sampling loop can emit JSON lines instead of building frames.
 
-pub(crate) mod frame;
-pub(crate) mod history;
+pub mod frame;
+mod history;
 
 use std::{
-    collections::HashMap,
     io::{BufRead, BufReader, Read},
     ops::ControlFlow,
     process::{self, Stdio},
     time::Duration,
 };
 
-use smol::channel::Sender;
-
 use crate::{
     Result,
-    config::RunConfig,
     error::Error as CrateError,
     metric_key::{ClusterId, MetricKey},
     metrics::{ClusterMetrics, CpuMetrics, Metrics},
@@ -46,36 +38,56 @@ const SPARKLINE_MAX_OVERSHOOT: f32 = 1.05;
 /// Fixed sparkline window (in samples) for the per-core CPU/GPU rows.
 const HISTORY_LENGTH: usize = 8;
 
-// ─── Public entry points ────────────────────────────────────────────────────
-
-/// Run the collector loop, shipping one [`Frame`] per sample over `tx`.
-///
-/// Owns the `History`. On send error (the UI is gone) the powermetrics
-/// subprocess is killed and the loop returns.
-pub(crate) fn run_collector(soc: SocInfo, run_config: RunConfig, tx: Sender<Frame>) -> Result<()> {
-    let tick_rate = Duration::from_millis(u64::from(run_config.sample_rate_ms));
-    let history_size = run_config.history_size;
-    let mut history: History = HashMap::new();
-
-    stream(tick_rate, |metrics| {
-        update_history(&mut history, &soc, history_size, metrics);
-        let frame = build_frame(metrics, &soc, &history);
-        if tx.send_blocking(frame).is_err() {
-            // UI dropped the receiver: stop streaming.
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    })
+/// Sampling and history configuration for a collector session.
+pub struct CollectorConfig {
+    /// Sampling interval in milliseconds.
+    pub sample_rate_ms: u16,
+    /// Number of samples retained for each signal when streaming frames.
+    pub history_size: usize,
 }
 
-/// Run the JSON exporter loop: one `{"soc":…,"metrics":…}` line per sample.
-pub(crate) fn run_exporter(soc: SocInfo, run_config: RunConfig) -> Result<()> {
-    let tick_rate = Duration::from_millis(u64::from(run_config.sample_rate_ms));
-    stream(tick_rate, |metrics| {
-        println!("{}", export_line(&soc, metrics));
-        ControlFlow::Continue(())
-    })
+/// Collects measurements from the current Apple Silicon Mac.
+pub struct Collector {
+    config: CollectorConfig,
+    soc: SocInfo,
+}
+
+impl Collector {
+    /// Discover the machine before starting a sampling session.
+    pub fn discover(config: CollectorConfig) -> Result<Self> {
+        Ok(Self {
+            config,
+            soc: SocInfo::new()?,
+        })
+    }
+
+    /// The machine's session-static information.
+    pub fn machine(&self) -> &SocInfo {
+        &self.soc
+    }
+
+    /// Deliver full snapshots on the calling thread, retaining signal history.
+    ///
+    /// Returning `Break` from the sink stops and reaps `powermetrics`.
+    pub fn stream_frames(self, mut sink: impl FnMut(Frame) -> ControlFlow<()>) -> Result<()> {
+        let mut history = History::new();
+        stream(self.tick_rate(), |metrics| {
+            update_history(&mut history, &self.soc, self.config.history_size, metrics);
+            sink(build_frame(metrics, &self.soc, &history))
+        })
+    }
+
+    /// Deliver one `{"soc":…,"metrics":…}` string per sample, without history or
+    /// a trailing newline. Returning `Break` stops and reaps `powermetrics`.
+    pub fn stream_json(self, mut sink: impl FnMut(String) -> ControlFlow<()>) -> Result<()> {
+        stream(self.tick_rate(), |metrics| {
+            sink(export_line(&self.soc, metrics))
+        })
+    }
+
+    fn tick_rate(&self) -> Duration {
+        Duration::from_millis(u64::from(self.config.sample_rate_ms))
+    }
 }
 
 /// Serialize one sample exactly as `run --json` prints it (Display of the
@@ -733,7 +745,7 @@ mod tests {
     fn frame_titles_and_package_spark_max_rule() {
         let soc = test_soc();
         let metrics = m1_metrics();
-        let mut history: History = HashMap::new();
+        let mut history = History::new();
         update_history(&mut history, &soc, 128, &metrics);
 
         let frame = build_frame(&metrics, &soc, &history);

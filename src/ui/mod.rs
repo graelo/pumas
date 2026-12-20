@@ -10,6 +10,7 @@ pub(crate) mod layout;
 mod navigation;
 mod overview_state;
 mod panel_state;
+pub(crate) mod session;
 pub(crate) mod settings;
 pub(crate) mod theme;
 mod viewport;

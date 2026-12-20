@@ -7,18 +7,17 @@
 
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::GpuFrame,
-    ui::{
-        components::{
-            line_gauge::{LineGauge, RenderedLineGauge},
-            panel::{DetailStack, PanelStyle},
-        },
-        layout::GpuLayout,
-        panel_state::TabPanels,
-        theme::Theme,
-        views::{freq_table_body, spark_slot, text_col},
+use pumas_collector::frame::GpuFrame;
+
+use crate::ui::{
+    components::{
+        line_gauge::{LineGauge, RenderedLineGauge},
+        panel::{DetailStack, PanelStyle},
     },
+    layout::GpuLayout,
+    panel_state::TabPanels,
+    theme::Theme,
+    views::{freq_table_body, spark_slot, text_col},
 };
 
 /// Build the top row: activity (sparkline + line gauge) | frequency.

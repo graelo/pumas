@@ -5,16 +5,15 @@
 //! module turns the viewport size and [`OverviewFrame`] shape into per-cell
 //! dimensions. The backend [`Frame`] stays independent of terminal size.
 //!
-//! [`Frame`]: crate::backend::frame::Frame
+//! [`Frame`]: pumas_collector::frame::Frame
 
 use std::ops::Range;
 
-use crate::{
-    backend::frame::OverviewFrame,
-    ui::{
-        overview_state::{OverviewPanel, OverviewUi, PanelMode},
-        panel_state::section_ranges,
-    },
+use pumas_collector::frame::OverviewFrame;
+
+use crate::ui::{
+    overview_state::{OverviewPanel, OverviewUi, PanelMode},
+    panel_state::section_ranges,
 };
 
 /// The left rail is part of the panel, not additional padding.

@@ -15,12 +15,11 @@ mod tests;
 
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::FreqTable,
-    ui::{
-        components::sparkline::{RenderedSparkline, Sparkline},
-        theme::Theme,
-    },
+use pumas_collector::frame::FreqTable;
+
+use crate::ui::{
+    components::sparkline::{RenderedSparkline, Sparkline},
+    theme::Theme,
 };
 
 /// Label width shared by the CPU and GPU frequency tables.

@@ -8,11 +8,13 @@ use smol::{
     stream::{Stream, StreamExt},
 };
 
-use crate::backend::frame::{Frame, RenderedHeader, Thermals};
+use pumas_collector::frame::{Frame, Thermals};
+
 use crate::ui::app_root::PumasApp;
 use crate::ui::layout::OverviewLayout;
 use crate::ui::overview_state::{OverviewPanel, OverviewUi};
 use crate::ui::panel_state::TabPanels;
+use crate::ui::session::RenderedHeader;
 use crate::ui::settings::StartupSettings;
 use crate::ui::snapshot::render_to_text;
 use crate::ui::theme::Theme;

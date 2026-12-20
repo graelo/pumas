@@ -4,17 +4,16 @@
 //! The lines are pre-formatted; this view maps their color roles and preserves
 //! the original table rows.
 //!
-//! [`MemSpan`]: crate::backend::frame::MemSpan
+//! [`MemSpan`]: pumas_collector::frame::MemSpan
 
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::{ColorRole, MemLine, MemoryFrame},
-    ui::{
-        components::panel::{DetailStack, PanelStyle},
-        panel_state::TabPanels,
-        theme::Theme,
-    },
+use pumas_collector::frame::{ColorRole, MemLine, MemoryFrame};
+
+use crate::ui::{
+    components::panel::{DetailStack, PanelStyle},
+    panel_state::TabPanels,
+    theme::Theme,
 };
 
 /// Map a [`ColorRole`] to its concrete theme color.
@@ -78,7 +77,7 @@ pub(crate) fn memory(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::frame::MemSpan;
+    use pumas_collector::frame::MemSpan;
 
     /// Color parity: an `Accent`-role span renders with the theme accent
     /// foreground. Plain-text snapshots cannot see color, so we inspect the

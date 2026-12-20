@@ -15,18 +15,17 @@
 
 use iocraft::prelude::*;
 
-use crate::{
-    backend::frame::{CpuCluster, CpuFrame, CpuRow},
-    ui::{
-        components::{
-            line_gauge::{LineGauge, RenderedLineGauge},
-            panel::{DetailStack, PanelStyle},
-        },
-        layout::CpuRowLayout,
-        panel_state::TabPanels,
-        theme::Theme,
-        views::{freq_table_body, spark_slot, text_col},
+use pumas_collector::frame::{CpuCluster, CpuFrame, CpuRow};
+
+use crate::ui::{
+    components::{
+        line_gauge::{LineGauge, RenderedLineGauge},
+        panel::{DetailStack, PanelStyle},
     },
+    layout::CpuRowLayout,
+    panel_state::TabPanels,
+    theme::Theme,
+    views::{freq_table_body, spark_slot, text_col},
 };
 
 /// Build one CPU core row.

@@ -11,10 +11,11 @@ This file contains instructions for coding agents working in this repository.
 ## Project
 
 `pumas` is a power usage monitor for Apple Silicon Macs, inspired by `nvtop`
-and reimplemented from the ideas in `asitop`. The package contains a small
-library API and one `pumas` binary. The binary uses macOS's `powermetrics`,
-`sysinfo`, `sysctl`, `system_profiler`, and `vm_stat` utilities to collect and
-display CPU, GPU, ANE, memory, frequency, and package power metrics.
+and reimplemented from the ideas in `asitop`. The Cargo workspace contains
+`pumas` (library, CLI, and UI) and `pumas-collector` (blocking collection).
+The collector uses macOS's `powermetrics`, `sysinfo`, `sysctl`,
+`system_profiler`, and `vm_stat` to gather CPU, GPU, ANE, memory, frequency,
+and package power metrics.
 
 The monitor requires `sudo` because `powermetrics` requires root access. The
 project is Apple-Silicon/macOS-specific; do not add cross-platform behavior
@@ -22,18 +23,21 @@ unless the task explicitly requires it.
 
 ## Architecture
 
-1. `monitor` selects JSON export or the interactive UI.
-2. `backend` owns the collector thread, external processes, metric merging, and
-   history. It sends an owned `Frame` snapshot through a `smol::channel`.
-3. `ui` owns the iocraft frontend, tab selection, terminal input, and rendering.
-4. `modules` contains the external data sources and their parsers.
+1. `monitor` selects JSON export or the interactive UI. In UI mode it owns the
+   collector thread and bounded `smol::channel`.
+2. `pumas-collector` owns the external processes, metric merging, and history.
+   It streams owned `Frame` snapshots or JSON lines to a blocking callback.
+3. `ui` owns the iocraft frontend, tab navigation, terminal input, and
+    rendering.
 
 Key modules:
 
 - `src/config.rs`: Clap configuration shared by the library and binary.
 - `src/monitor.rs`: public monitor entry point and UI/JSON dispatch.
-- `src/backend/`: collector data plane, prepared frames, and history.
-- `src/modules/`: `powermetrics`, `sysinfo`, SoC, and VM-stat sources.
+- `crates/pumas-collector/src/backend/`: collection, prepared frames, and
+  history.
+- `crates/pumas-collector/src/modules/`: `powermetrics`, `sysinfo`, SoC, and
+  VM-stat sources.
 - `src/ui/`: iocraft application, components, layouts, themes, and tab views.
 - `src/bin/pumas.rs`: the command-line entry point and completion generator.
 - `schema/`: JSON schema and sample export output.
@@ -62,9 +66,9 @@ The checks assume external tools such as `cargo-nextest`, `cargo-deny`,
 implemented in `ci/test_full.sh`; its Nextest profile is configured in
 `.config/nextest.toml`.
 
-For focused Rust tests, use `cargo nextest run <test_name>` or
-`cargo nextest run <module::tests::name>`. Doc tests run separately with
-`cargo test --locked --doc`.
+For focused Rust tests, use `cargo nextest run --locked --workspace <test_name>`
+or select a member with `-p`. Doc tests run separately with
+`cargo test --locked --workspace --doc`.
 
 ## Documentation and releases
 
