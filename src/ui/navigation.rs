@@ -26,6 +26,13 @@ impl Tab {
         self as usize
     }
 
+    pub(super) fn position_in(self, visible: &[Self]) -> usize {
+        visible
+            .iter()
+            .position(|&tab| tab == self)
+            .expect("active tab is visible")
+    }
+
     pub(super) const fn detail_index(self) -> Option<usize> {
         self.index().checked_sub(1)
     }
@@ -78,25 +85,20 @@ pub(super) struct Navigation {
     pub(super) on_tab_bar: bool,
 }
 
-impl Default for Navigation {
-    fn default() -> Self {
+impl Navigation {
+    pub(super) fn at_tab(tab: Tab) -> Self {
         Self {
-            tab: Tab::Overview,
+            tab,
             on_tab_bar: true,
         }
     }
-}
 
-impl Navigation {
     pub(super) fn tabs_focused(self, rows: u16) -> bool {
         self.on_tab_bar || rows == 0
     }
 
-    pub(super) fn move_tab(self, direction: Direction) -> Self {
-        Self {
-            tab: Tab::ALL[direction.step(self.tab.index(), Tab::COUNT - 1)],
-            on_tab_bar: true,
-        }
+    pub(super) fn move_tab(self, direction: Direction, visible: &[Tab]) -> Self {
+        Self::at_tab(visible[direction.step(self.tab.position_in(visible), visible.len() - 1)])
     }
 
     pub(super) fn command(self, key: &KeyEvent, rows: u16) -> Option<Command> {
@@ -153,7 +155,7 @@ mod tests {
 
     #[test]
     fn arrow_repeats_navigate_without_repeating_fold_actions() {
-        let bar = Navigation::default();
+        let bar = Navigation::at_tab(Tab::Overview);
         let pane = Navigation {
             on_tab_bar: false,
             ..bar

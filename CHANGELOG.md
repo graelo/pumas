@@ -14,6 +14,9 @@ and this project adheres to
   dependencies. Its output includes detailed VM statistics when available.
 - Use `--jsonl` as an alias for `pumas run --json`, with `--include-vm-stat`
   to opt into the full records used by the standalone collector.
+- Use `pumas run --metrics` to choose which metric groups appear in the TUI,
+  and `Ctrl+S` to remember the selection. Sampling and JSON export are
+  unchanged.
 
 ### Changed
 

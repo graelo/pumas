@@ -31,15 +31,17 @@ use crate::ui::{
         cpu::{self, cpu},
         gpu::{self, gpu},
         memory::{self, memory},
-        overview::overview,
+        overview::{overview, thermal_overview},
         soc::{self, soc},
         splash::splash,
     },
+    visibility::Visibility,
 };
 
 const CHROME_ROWS: u16 = TITLE_BAR_ROWS + TAB_BAR_ROWS;
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct PanelUi {
+    visible: Visibility,
     overview: OverviewUi,
     details: [TabPanels; Tab::COUNT - 1],
     spaced: bool,
@@ -47,7 +49,11 @@ struct PanelUi {
 
 impl PanelUi {
     fn from_preferences(prefs: Preferences) -> Self {
+        let visible = Visibility::from(prefs.metrics);
         let mut overview = OverviewUi::default();
+        if let Some(&first) = visible.overview.first() {
+            overview.focus = first;
+        }
         for panel in OverviewPanel::ALL {
             overview.restore_panel(
                 panel,
@@ -63,6 +69,7 @@ impl PanelUi {
         ]
         .map(|folded| TabPanels { folded, focus: 0 });
         Self {
+            visible,
             overview,
             details,
             spaced: prefs.spaced,
@@ -72,6 +79,7 @@ impl PanelUi {
     fn preferences(&self) -> Preferences {
         let [cpu, gpu, memory, soc] = &self.details;
         let mut prefs = Preferences {
+            metrics: self.visible.selection,
             spaced: self.spaced,
             cpu_folded: cpu.folded.clone(),
             gpu_folded: gpu.folded.clone(),
@@ -100,15 +108,21 @@ impl PanelUi {
         rows: u16,
     ) -> Vec<Range<usize>> {
         if tab == Tab::Overview {
-            let layout = OverviewLayout::for_frame(
-                usize::from(width),
-                usize::from(rows),
-                &frame.overview,
-                self.spaced,
-            );
-            return layout.sections(self.overview);
+            return self
+                .overview_layout(frame, width, rows)
+                .sections(self.overview);
         }
         self.detail(tab).sections(details, self.spaced)
+    }
+
+    fn overview_layout(&self, frame: &Frame, width: u16, rows: u16) -> OverviewLayout<'_> {
+        OverviewLayout::for_frame(
+            usize::from(width),
+            usize::from(rows),
+            &frame.overview,
+            self.spaced,
+            &self.visible.overview,
+        )
     }
 
     fn detail(&self, tab: Tab) -> &TabPanels {
@@ -118,14 +132,18 @@ impl PanelUi {
     fn focused_index(&self, tab: Tab, panel_count: usize) -> Option<usize> {
         match tab.detail_index() {
             Some(index) => self.details[index].focused_index(panel_count),
-            None => Some(self.overview.focus.index()),
+            None => self
+                .visible
+                .overview
+                .iter()
+                .position(|&panel| panel == self.overview.focus),
         }
     }
 
     fn set_focus(&mut self, tab: Tab, panel: usize) {
         match tab.detail_index() {
             Some(index) => self.details[index].focus = panel,
-            None => self.overview.focus = OverviewPanel::ALL[panel],
+            None => self.overview.focus = self.visible.overview[panel],
         }
     }
 
@@ -160,7 +178,13 @@ fn navigation_key(
     (width, rows): (u16, u16),
 ) {
     match navigation.get().command(key, rows) {
-        Some(Command::MoveTab(direction)) => navigation.set(navigation.get().move_tab(direction)),
+        Some(Command::MoveTab(direction)) => {
+            navigation.set(
+                navigation
+                    .get()
+                    .move_tab(direction, &ui.read().visible.tabs),
+            );
+        }
         Some(Command::ToggleSpacing) => {
             let mut next = ui.read().clone();
             next.spaced = !next.spaced;
@@ -254,14 +278,17 @@ pub(crate) fn PumasApp(
     let theme = props.theme;
 
     let mut frame_state = hooks.use_state(|| Option::<Frame>::None);
-    let navigation = hooks.use_state(Navigation::default);
     let scroll = hooks.use_state(|| [TabScroll::default(); Tab::COUNT]);
     let startup = props.settings.take();
     let panel_ui = hooks.use_state(|| {
-        startup.as_ref().map_or_else(PanelUi::default, |settings| {
-            PanelUi::from_preferences(settings.preferences.clone())
-        })
+        PanelUi::from_preferences(
+            startup
+                .as_ref()
+                .map(|settings| settings.preferences.clone())
+                .unwrap_or_default(),
+        )
     });
+    let navigation = hooks.use_state(|| Navigation::at_tab(panel_ui.read().visible.tabs[0]));
     let mut notice = hooks.use_state(|| {
         startup
             .as_ref()
@@ -424,16 +451,17 @@ pub(crate) fn PumasApp(
     let active = nav.tab;
     let tabs_focused = nav.tabs_focused(rows);
     let tab_scroll = scroll.get()[active.index()];
+    let ui = panel_ui.read();
+    let thermal_body = active == Tab::Overview && ui.visible.overview.is_empty();
     let body = (rows > 0).then(|| {
-        let ui = panel_ui.read();
         let style = PanelStyle {
             spaced: ui.spaced,
             focused: !tabs_focused,
         };
         let content = match active {
+            Tab::Overview if thermal_body => thermal_overview(&frame.thermals, w, theme),
             Tab::Overview => {
-                let lay =
-                    OverviewLayout::for_frame(w, usize::from(rows), &frame.overview, ui.spaced);
+                let lay = ui.overview_layout(&frame, width, rows);
                 overview(&frame.overview, &lay, ui.overview, style.focused, theme)
             }
             Tab::Cpu => cpu(&frame.cpu, w, theme, ui.detail(active), style),
@@ -446,7 +474,15 @@ pub(crate) fn PumasApp(
     let hint = if rows > 0 { tab_scroll.hint(rows) } else { "" };
     let chrome = vec![
         title_bar(program_name, machine_desc, theme.accent, w, &notice.read()),
-        tab_bar(active, tabs_focused, theme, w, hint, &frame.thermals),
+        tab_bar(
+            &ui.visible.tabs,
+            active,
+            tabs_focused,
+            theme,
+            w,
+            hint,
+            (ui.visible.thermals() && (!thermal_body || rows == 0)).then_some(&frame.thermals),
+        ),
     ];
 
     let help = help_open

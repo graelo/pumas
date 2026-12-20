@@ -19,6 +19,16 @@ pub(crate) struct Theme {
     pub history_bg: Color,
 }
 
+impl Theme {
+    pub(crate) fn thermal_color(self, is_nominal: bool) -> Color {
+        if is_nominal {
+            self.accent
+        } else {
+            Color::AnsiValue(3)
+        }
+    }
+}
+
 impl From<&UiColors> for Theme {
     fn from(c: &UiColors) -> Self {
         Self {

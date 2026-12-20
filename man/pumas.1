@@ -64,6 +64,25 @@ ANSI color code for history graphs. The default is 4 (blue).
 .BI \\-\-history-bg-color " COLOR"
 ANSI color code for history graph backgrounds. The default is 7 (white).
 .TP
+.BI \-\-metrics " GROUPS"
+Display only the specified metric groups in the UI.
+Use a comma-separated list of
+.BR cpu ,
+.BR gpu-ane ,
+.BR package ,
+.BR memory ,
+.BR thermals ,
+and
+.BR soc ,
+or use
+.B all
+by itself.
+An explicit selection replaces the saved selection for the current run.
+Without this option, Pumas uses the saved selection or shows all groups.
+Hidden tabs and panels are skipped by the arrow keys.
+The selection does not change data collection and cannot be combined with
+.BR \-\-json " or " \-\-jsonl .
+.TP
 .BR \-\-json ", " \-\-jsonl
 Print one JSON object per sample to stdout instead of running the UI.
 The two spellings are equivalent.
@@ -112,7 +131,9 @@ pumas generate-completion zsh > _pumas
 .fi
 .RE
 .SH INTERACTIVE CONTROLS
-Pumas starts with the Overview tab focused.
+Pumas starts with the Overview tab focused, or the SoC tab if only
+.B soc
+is selected.
 Press Left or Right to switch tabs, or Down to focus the first panel.
 Use Up/Down or k/j to move between panel titles.
 Press Up from the first panel to return to the tab bar.
@@ -138,7 +159,9 @@ expanded.
 .PP
 The tab bar keeps the active tab visible in narrow terminals and marks
 offscreen tabs when space allows.
-It shows live thermal pressure if there is room.
+It shows live thermal pressure if selected and there is room.
+When thermal pressure is selected but no chart panels are selected, the
+Overview body shows the thermal reading.
 Press
 .B ?
 for shortcuts, then any key to dismiss the overlay.
@@ -154,8 +177,10 @@ Press
 .SH UI PREFERENCES
 Press
 .B Ctrl+S
-to save panel folding, individual Overview history choices, and
-compact/spaced layout for the next interactive launch.
+to save the current metric selection, panel folding, individual Overview
+history choices, and compact/spaced layout for the next interactive launch.
+Hidden panels keep their preferences.
+Settings are written only on save.
 The title bar reports the result.
 The current tab, focus, scroll position, and temporary Shift+Z override
 are not saved.

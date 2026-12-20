@@ -14,15 +14,16 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::ui::overview_state::OverviewPanel;
+use crate::{config::MetricSelection, ui::overview_state::OverviewPanel};
 use user::FileUser;
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAX_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
+    pub(super) metrics: MetricSelection,
     pub(super) spaced: bool,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) overview_folded: BTreeSet<OverviewPanel>,
@@ -68,25 +69,28 @@ pub(crate) struct StartupSettings {
 }
 
 impl StartupSettings {
-    pub(crate) fn load() -> Self {
+    pub(crate) fn load(metrics: Option<MetricSelection>) -> Self {
         let file = (|| {
             let (user, home) = FileUser::resolve()?;
             let xdg = env::var_os("XDG_CONFIG_HOME");
             let path = config_path(xdg.as_deref().map(Path::new), home.as_deref())?;
             Ok(SettingsFile { path, user })
         })();
-        Self::from_file(file)
+        Self::from_file(file, metrics)
     }
 
-    fn from_file(file: io::Result<SettingsFile>) -> Self {
+    fn from_file(file: io::Result<SettingsFile>, metrics: Option<MetricSelection>) -> Self {
         let loaded = match &file {
             Ok(file) => file.load().map_err(|error| error.to_string()),
             Err(error) => Err(error.to_string()),
         };
-        let (preferences, notice) = match loaded {
+        let (mut preferences, notice) = match loaded {
             Ok(prefs) => (prefs, String::new()),
             Err(error) => (Preferences::default(), format!("Settings ignored: {error}")),
         };
+        if let Some(metrics) = metrics {
+            preferences.metrics = metrics;
+        }
         Self {
             preferences,
             file: file.map_err(|error| error.to_string()),
@@ -96,10 +100,18 @@ impl StartupSettings {
 
     #[cfg(test)]
     pub(super) fn at_path(path: PathBuf) -> Self {
-        Self::from_file(Ok(SettingsFile {
-            path,
-            user: FileUser::Current,
-        }))
+        Self::at_path_with_metrics(path, None)
+    }
+
+    #[cfg(test)]
+    pub(super) fn at_path_with_metrics(path: PathBuf, metrics: Option<MetricSelection>) -> Self {
+        Self::from_file(
+            Ok(SettingsFile {
+                path,
+                user: FileUser::Current,
+            }),
+            metrics,
+        )
     }
 }
 
@@ -161,7 +173,7 @@ fn read(path: &Path) -> io::Result<Preferences> {
     let version = toml::from_str::<Version>(contents)
         .map_err(|_| invalid(()))?
         .version;
-    if version != VERSION {
+    if !(1..=VERSION).contains(&version) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "unsupported settings version",
@@ -218,6 +230,7 @@ mod tests {
         assert!(!path.exists());
         let file = loaded.file.unwrap();
         let mut prefs = Preferences {
+            metrics: "cpu,memory".parse().unwrap(),
             spaced: true,
             overview_folded: [OverviewPanel::GpuAne].into(),
             overview_history_off: [OverviewPanel::Package].into(),
@@ -236,6 +249,37 @@ mod tests {
     }
 
     #[test]
+    fn metric_selection_resolves_cli_then_saved_then_default_without_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        let load = |cli| StartupSettings::at_path_with_metrics(path.clone(), cli);
+        let all = MetricSelection::default();
+        let cpu = "cpu".parse().unwrap();
+        let memory = "memory".parse().unwrap();
+        for (cli, expected) in [(None, all), (Some(cpu), cpu)] {
+            assert_eq!(load(cli).preferences.metrics, expected);
+        }
+        assert!(!path.exists());
+
+        let legacy = "version = 1\n[preferences]\nspaced = true\n";
+        fs::write(&path, legacy).unwrap();
+        assert_eq!(load(None).preferences.metrics, all);
+        let prefs = load(Some(memory)).preferences;
+        assert!(prefs.spaced);
+        assert_eq!(prefs.metrics, memory);
+        assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+
+        load(None).file.unwrap().save(prefs).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.starts_with("version = 2\n"));
+        assert!(saved.contains("metrics = \"memory\""));
+        for (cli, expected) in [(None, memory), (Some(cpu), cpu), (Some(all), all)] {
+            assert_eq!(load(cli).preferences.metrics, expected);
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    }
+
+    #[test]
     fn invalid_or_newer_settings_are_ignored_and_not_erased() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("config.toml");
@@ -250,7 +294,19 @@ mod tests {
                 "invalid settings TOML",
             ),
             (
-                "version = 2\nnewer_setting = true",
+                "version = 2\n[preferences]\nmetrics = ''",
+                "invalid settings TOML",
+            ),
+            (
+                "version = 2\n[preferences]\nmetrics = 'all,cpu'",
+                "invalid settings TOML",
+            ),
+            (
+                "version = 2\n[preferences]\nmetrics = 'invalid'",
+                "invalid settings TOML",
+            ),
+            (
+                "version = 3\nnewer_setting = true",
                 "unsupported settings version",
             ),
         ] {

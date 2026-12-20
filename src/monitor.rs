@@ -59,7 +59,7 @@ fn run_ui(collector: Collector, args: RunConfig) -> Result<()> {
     install_panic_hook();
 
     let theme = Theme::from(&args.colors());
-    let settings = StartupSettings::load();
+    let settings = StartupSettings::load(args.metrics);
 
     with_collector(
         move |tx| {

@@ -16,6 +16,7 @@ pub(crate) mod telemetry;
 pub(crate) mod theme;
 mod viewport;
 pub(crate) mod views;
+mod visibility;
 
 #[cfg(test)]
 mod snapshot;

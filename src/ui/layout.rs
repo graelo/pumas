@@ -62,7 +62,9 @@ pub(crate) fn last_n(data: &[u64], n: usize) -> Vec<u64> {
 
 /// Computed Overview geometry. All widths/heights are in terminal cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct OverviewLayout {
+pub(crate) struct OverviewLayout<'a> {
+    /// Visible panes in reading order, shared by sizing, rendering, and focus.
+    pub panels: &'a [OverviewPanel],
     /// Total terminal width.
     pub width: usize,
     /// Width of an unpaired CPU band or the package chart.
@@ -79,10 +81,16 @@ pub(crate) struct OverviewLayout {
     cluster_bands: usize,
 }
 
-impl OverviewLayout {
+impl<'a> OverviewLayout<'a> {
     /// Compute geometry for the dimensions below the tab bar and the given
     /// numbers of efficiency, performance, and super clusters.
-    fn new(width: usize, rows: usize, cluster_counts: [usize; 3], spaced: bool) -> Self {
+    fn new(
+        width: usize,
+        rows: usize,
+        cluster_counts: [usize; 3],
+        spaced: bool,
+        panels: &'a [OverviewPanel],
+    ) -> Self {
         let content_width = panel_content_width(width);
         let gap = GAP.min(content_width);
         let paired = content_width - gap;
@@ -90,23 +98,23 @@ impl OverviewLayout {
 
         let cluster_bands = cluster_counts.into_iter().map(num_blocks_for).sum();
         // Headings remain visible even when folded, so their gaps always count.
-        let gap_rows = usize::from(spaced) * (OverviewPanel::ALL.len() - 1);
+        let gap_rows = usize::from(spaced) * panels.len().saturating_sub(1);
         let pane_rows = rows.saturating_sub(gap_rows);
-        // Size against all-visible panes so folding or hiding history frees
-        // rows without resizing the other charts. Keep one chart row if the
-        // space is too short to fit all panes.
+        // Size against selected panes in their expanded state, so folding or
+        // hiding history frees rows without resizing the other charts.
         let spark_height = [4, 3, 2]
             .into_iter()
             .find(|&spark| {
-                OverviewPanel::ALL
-                    .into_iter()
-                    .map(|panel| panel_rows(panel, PanelMode::History, cluster_bands, spark))
+                panels
+                    .iter()
+                    .map(|&panel| panel_rows(panel, PanelMode::History, cluster_bands, spark))
                     .sum::<usize>()
                     <= pane_rows
             })
             .unwrap_or(1);
 
         Self {
+            panels,
             width,
             content_width,
             left_width,
@@ -125,18 +133,27 @@ impl OverviewLayout {
     /// The rendered row ranges, shared by focus navigation and view construction.
     pub(crate) fn sections(&self, ui: OverviewUi) -> Vec<Range<usize>> {
         section_ranges(
-            OverviewPanel::ALL.map(|panel| self.panel_height(panel, ui.mode(panel))),
+            self.panels
+                .iter()
+                .map(|&panel| self.panel_height(panel, ui.mode(panel))),
             self.spaced,
         )
     }
 
     /// Compute the geometry directly from an [`OverviewFrame`].
-    pub(crate) fn for_frame(width: usize, rows: usize, f: &OverviewFrame, spaced: bool) -> Self {
+    pub(crate) fn for_frame(
+        width: usize,
+        rows: usize,
+        f: &OverviewFrame,
+        spaced: bool,
+        panels: &'a [OverviewPanel],
+    ) -> Self {
         Self::new(
             width,
             rows,
             [f.e_meters.len(), f.p_meters.len(), f.s_meters.len()],
             spaced,
+            panels,
         )
     }
 }
@@ -291,7 +308,7 @@ mod tests {
 
     #[test]
     fn paired_halves_plus_gap_fill_panel_width() {
-        let l = OverviewLayout::new(120, 28, [0, 2, 1], false);
+        let l = OverviewLayout::new(120, 28, [0, 2, 1], false, &OverviewPanel::ALL);
         assert_eq!(l.content_width, 119);
         assert_eq!((l.left_width, l.right_width), (59, 58));
         assert_eq!(l.left_width + l.gap + l.right_width, l.content_width);
@@ -313,7 +330,8 @@ mod tests {
             (100, 4, 4),
         ] {
             for (is_spaced, expected) in [(false, compact), (true, spaced)] {
-                let layout = OverviewLayout::new(120, rows, [0, 2, 1], is_spaced);
+                let layout =
+                    OverviewLayout::new(120, rows, [0, 2, 1], is_spaced, &OverviewPanel::ALL);
                 assert_eq!(
                     layout.spark_height, expected,
                     "{rows} rows, spaced={is_spaced}"
@@ -323,18 +341,30 @@ mod tests {
     }
 
     #[test]
+    fn overview_sizes_only_selected_panes_before_accounting_for_folds() {
+        let panels = [OverviewPanel::Package, OverviewPanel::MemorySwap];
+        let layout = OverviewLayout::new(120, 13, [1, 1, 1], true, &panels);
+        assert_eq!(layout.spark_height, 4);
+        let mut ui = OverviewUi::default();
+        assert_eq!(layout.sections(ui), [0..5, 6..13]);
+        ui.focus = OverviewPanel::Package;
+        ui.set_folded(true);
+        assert_eq!(layout.sections(ui), [0..1, 2..9]);
+    }
+
+    #[test]
     fn overview_height_accounts_for_separately_paired_cluster_kinds() {
         // Zero, one, and three CPU bands (E/P/S pair independently).
         assert_eq!(
-            OverviewLayout::new(120, 28, [0, 0, 0], false).spark_height,
+            OverviewLayout::new(120, 28, [0, 0, 0], false, &OverviewPanel::ALL).spark_height,
             4
         );
         assert_eq!(
-            OverviewLayout::new(120, 28, [0, 1, 0], false).spark_height,
+            OverviewLayout::new(120, 28, [0, 1, 0], false, &OverviewPanel::ALL).spark_height,
             4
         );
         assert_eq!(
-            OverviewLayout::new(120, 28, [1, 1, 1], false).spark_height,
+            OverviewLayout::new(120, 28, [1, 1, 1], false, &OverviewPanel::ALL).spark_height,
             2
         );
     }
